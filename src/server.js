@@ -84,6 +84,12 @@ app.post('/api/start', (req, res) => {
   if (!isValidGitHubUrl(repoUrl)) {
     return res.status(400).json({ error: 'Invalid GitHub HTTPS URL.' });
   }
+  const hasSteps = existing && Array.isArray(existing.steps) && existing.steps.length > 0;
+  if (hasSteps && repoUrl && repoUrl !== existing.repoUrl) {
+    return res.status(409).json({
+      error: `Active checkpoint targets ${existing.targetLabel || './target-app'}. Click Reset before switching repos.`
+    });
+  }
 
   activeController = new AbortController();
   activePromise = runShift({ config, repoUrl, signal: activeController.signal, stayActive: true })

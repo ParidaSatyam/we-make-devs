@@ -60,8 +60,9 @@ npm run reset
 ## Architecture Notes
 
 - `state/checkpoint.json`: Atomic crash-safe workflow state.
-- `state/morning-report.md` and `state/morning-report.json`: Morning Reporter summary generated after each verification step and exposed via `GET /api/report`.
+- `state/morning-report.md` and `state/morning-report.json`: Morning report summary finalized when you stop Night Shift and exposed via `GET /api/report`.
 - `state/state.log` and `state/state.jsonl`: Persistent master log keeping all events across runs and resets.
+- `SONAR_TOKEN` + `SONAR_PROJECT_KEY` (optional in `.env`): queries the real SonarQube Cloud quality gate API. When left blank, runs an honest local static quality gate check over `src/` and `public/`.
 - `state/schedule.json`: Idempotent due-window schedule ledger (cookbook #41 pattern).
 - `runs/night-shift-<ts>.log` and `.jsonl`: Per-run event logs.
 - `.omega/memory.json` and `.omega/runs.sqlite`: Omega memory & durable run stores (gracefully falls back to file-atomic mode if unavailable).

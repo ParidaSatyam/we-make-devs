@@ -2,7 +2,8 @@ import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { runSuiteOnce, summarizeFailure } from '../agents/flaky-test-guard.js';
-import { recordTestResult, writeTestReports } from '../agents/test-reporter.js';
+import { runQualityGate } from '../agents/quality-gate.js';
+import { recordTestResult } from '../agents/test-reporter.js';
 import { addAttentionItem, saveCheckpoint } from '../state/checkpoint.js';
 import { readJson, sleep, writeJsonAtomic } from '../utils/fs-safe.js';
 
@@ -213,7 +214,7 @@ export async function watchRepoLoop({ config, repoInfo, state, logger, omega, si
           });
         }
       }
-      writeTestReports({ stateDir: config.stateDir, state });
+      state.qualityGate = await runQualityGate({ repoPath: repoInfo.path, sonarConfig: config.sonar, logger });
       state.phase = 'watching';
     }
 

@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
+import { runQualityGate } from '../src/agents/quality-gate.js';
 import { formatMarkdownReport, recordTestResult } from '../src/agents/test-reporter.js';
 import {
   STATUS,
@@ -105,6 +106,30 @@ test('test reporter computes exact counts and syncPairedUpdateStep marks rollbac
   assert.equal(state.testReport.totalSuitesRun, 6);
   assert.equal(state.testReport.packagesVerified, 1);
   assert.equal(state.testReport.packagesRolledBack, 1);
-  assert.equal(formatMarkdownReport(state).includes('Morning Reporter Summary'), true);
-  assert.equal(formatMarkdownReport(state).includes('| legacy-parser | 0.9.4 -> 1.0.0 | 0/3 | rolled_back |'), true);
+  state.qualityGate = { status: 'PASSED', source: 'sonarcloud', issueCount: 0 };
+  const md = formatMarkdownReport(state);
+  assert.equal(md.includes('Morning report'), true);
+  assert.equal(md.includes('Good morning. Here is what happened while you were asleep:'), true);
+  assert.equal(md.includes('1 unsafe package safely pinned to compatible version'), true);
+  assert.equal(md.includes('SonarQube quality gate: Passed'), true);
+  assert.equal(md.includes('the process stopped'), false);
+  assert.equal(md.includes('Command failed:'), false);
+});
+
+test('local quality gate passes clean code and flags unsafe patterns', async () => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'night-shift-gate-'));
+  const srcDir = path.join(tmpDir, 'src');
+  fs.mkdirSync(srcDir, { recursive: true });
+  fs.writeFileSync(path.join(srcDir, 'clean.js'), 'export const value = 42;\n', 'utf8');
+
+  const passResult = await runQualityGate({ repoPath: tmpDir });
+  assert.equal(passResult.status, 'PASSED');
+  assert.equal(passResult.source, 'local-check');
+
+  fs.writeFileSync(path.join(srcDir, 'bad.js'), 'const out = eval("1 + 1");\n', 'utf8');
+  const failResult = await runQualityGate({ repoPath: tmpDir });
+  assert.equal(failResult.status, 'FAILED');
+  assert.equal(failResult.issueCount, 1);
+
+  fs.rmSync(tmpDir, { recursive: true, force: true });
 });

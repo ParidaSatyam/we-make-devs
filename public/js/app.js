@@ -4,7 +4,7 @@ import { renderAttention } from './render-attention.js';
 import { renderKpis } from './render-kpis.js';
 import { renderLogs } from './render-logs.js';
 import { renderPipeline } from './render-pipeline.js';
-import { renderReport } from './render-report.js';
+import { renderReport, renderReportModal } from './render-report.js';
 
 const els = {
   statusPill: document.getElementById('status-pill'),
@@ -19,9 +19,18 @@ const els = {
   kpis: document.getElementById('kpi-row'),
   pipeline: document.getElementById('pipeline-container'),
   pipelineMeta: document.getElementById('pipeline-meta'),
+  sonarPill: document.getElementById('sonar-gate-pill'),
+  sonarText: document.getElementById('sonar-gate-text'),
   reportContainer: document.getElementById('report-container'),
   reportMeta: document.getElementById('report-meta'),
+  btnViewReport: document.getElementById('btn-view-report'),
   btnCopyReport: document.getElementById('btn-copy-report'),
+  modal: document.getElementById('morning-modal'),
+  modalTime: document.getElementById('morning-modal-time'),
+  modalBody: document.getElementById('morning-modal-body'),
+  btnCloseModal: document.getElementById('btn-close-modal'),
+  btnModalCopy: document.getElementById('btn-modal-copy'),
+  btnModalDone: document.getElementById('btn-modal-done'),
   logViewer: document.getElementById('log-viewer'),
   logFileLabel: document.getElementById('log-file-label'),
   attentionList: document.getElementById('attention-list'),
@@ -32,6 +41,7 @@ const els = {
 let activeLevel = 'ALL';
 let pollingBusy = false;
 let networkErrorActive = false;
+let latestStatus = null;
 
 function showError(message) {
   if (!message) {
@@ -41,6 +51,18 @@ function showError(message) {
   }
   els.banner.textContent = message;
   els.banner.classList.remove('hidden');
+}
+
+function openModal() {
+  if (!latestStatus) {
+    return;
+  }
+  renderReportModal(els.modalBody, els.modalTime, latestStatus);
+  els.modal.classList.remove('hidden');
+}
+
+function closeModal() {
+  els.modal.classList.add('hidden');
 }
 
 function updateHeader(status) {
@@ -65,9 +87,36 @@ function updateHeader(status) {
   const memCount = status.omega?.memoryRecords || 0;
   els.targetMeta.textContent = `Target: ${status.targetLabel || './target-app'} · Store: ${storeName} · ${memCount} memories`;
 
+  const gate = status.qualityGate || {};
+  if (gate.status === 'PASSED') {
+    els.sonarPill.className = 'status-pill status-completed';
+    els.sonarText.textContent = gate.source === 'sonarcloud' ? 'SonarQube: Passed' : 'SonarQube: Passed (local)';
+  } else if (gate.status === 'FAILED') {
+    els.sonarPill.className = 'status-pill status-rolled_back';
+    els.sonarText.textContent = `SonarQube: Failed (${gate.issueCount || 0})`;
+  } else {
+    els.sonarPill.className = 'status-pill status-idle';
+    els.sonarText.textContent = 'SonarQube: Pending';
+  }
+
+  const hasReport = !status.isRunning && Array.isArray(status.testReport?.entries) && status.testReport.entries.length > 0;
   els.btnStart.disabled = Boolean(status.isRunning);
   els.btnStop.disabled = !status.isRunning;
   els.btnReset.disabled = Boolean(status.isRunning);
+  els.btnCopyReport.disabled = !hasReport;
+  els.btnViewReport.disabled = !hasReport;
+}
+
+async function copyReportMarkdown(targetBtn, defaultLabel) {
+  showError('');
+  try {
+    const payload = await fetchReport();
+    await navigator.clipboard.writeText(payload.markdown || '');
+    targetBtn.textContent = 'Copied';
+    setTimeout(() => { targetBtn.textContent = defaultLabel; }, 1500);
+  } catch (err) {
+    showError(`Unable to copy report: ${err.message}`);
+  }
 }
 
 async function refresh() {
@@ -77,6 +126,7 @@ async function refresh() {
   pollingBusy = true;
   try {
     const [status, logs] = await Promise.all([fetchStatus(), fetchLogs(activeLevel, 200)]);
+    latestStatus = status;
     if (networkErrorActive) {
       networkErrorActive = false;
       showError('');
@@ -84,7 +134,7 @@ async function refresh() {
     updateHeader(status);
     renderKpis(els.kpis, status);
     renderPipeline(els.pipeline, els.pipelineMeta, status);
-    renderReport(els.reportContainer, els.reportMeta, status.testReport || {});
+    renderReport(els.reportContainer, els.reportMeta, status, Boolean(status.isRunning));
     renderLogs(els.logViewer, els.logFileLabel, logs);
     renderAttention(els.attentionList, els.attentionCount, status.attention || []);
   } catch (err) {
@@ -98,6 +148,7 @@ async function refresh() {
 els.form.addEventListener('submit', async (event) => {
   event.preventDefault();
   showError('');
+  closeModal();
   try {
     await startShift(els.repoInput.value.trim());
     await refresh();
@@ -111,6 +162,7 @@ els.btnStop.addEventListener('click', async () => {
   try {
     await stopShift();
     await refresh();
+    openModal();
   } catch (err) {
     showError(err.message);
   }
@@ -118,6 +170,7 @@ els.btnStop.addEventListener('click', async () => {
 
 els.btnReset.addEventListener('click', async () => {
   showError('');
+  closeModal();
   try {
     await resetShift();
     await refresh();
@@ -136,15 +189,19 @@ for (const chip of els.filterChips) {
   });
 }
 
-els.btnCopyReport.addEventListener('click', async () => {
-  showError('');
-  try {
-    const payload = await fetchReport();
-    await navigator.clipboard.writeText(payload.markdown || '');
-    els.btnCopyReport.textContent = 'Copied';
-    setTimeout(() => { els.btnCopyReport.textContent = 'Copy MD'; }, 1500);
-  } catch (err) {
-    showError(`Unable to copy report: ${err.message}`);
+els.btnViewReport.addEventListener('click', openModal);
+els.btnCopyReport.addEventListener('click', () => copyReportMarkdown(els.btnCopyReport, 'Copy MD'));
+els.btnModalCopy.addEventListener('click', () => copyReportMarkdown(els.btnModalCopy, 'Copy'));
+els.btnCloseModal.addEventListener('click', closeModal);
+els.btnModalDone.addEventListener('click', closeModal);
+els.modal.addEventListener('click', (event) => {
+  if (event.target === els.modal) {
+    closeModal();
+  }
+});
+document.addEventListener('keydown', (event) => {
+  if (event.key === 'Escape' && !els.modal.classList.contains('hidden')) {
+    closeModal();
   }
 });
 

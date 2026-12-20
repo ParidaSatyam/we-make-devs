@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { runDependencyUpdate } from '../agents/dependency-updater.js';
 import { runFlakyTestGuard } from '../agents/flaky-test-guard.js';
+import { runQualityGate } from '../agents/quality-gate.js';
 import { recordTestResult, writeTestReports } from '../agents/test-reporter.js';
 import { createOmegaBridge } from '../omega/adapter.js';
 import { buildNightShiftWorkflow } from '../omega/workflow.js';
@@ -137,13 +138,12 @@ export async function runShift({ config, repoUrl = '', signal, stayActive = true
       applyMetricsDelta(state, outcome.metricsDelta);
       if (outcome.rolledBackPkg) {
         syncPairedUpdateStep(state, outcome.rolledBackPkg, {
-          status: 'rolled_back',
-          summary: `Rolled back to ${step.fromVersion} after test failure`
+          status: outcome.status === 'completed' ? 'completed' : 'rolled_back',
+          summary: outcome.summary
         });
       }
       if (outcome.reportEntry) {
         recordTestResult(state, outcome.reportEntry);
-        writeTestReports({ stateDir: config.stateDir, state });
       }
       if (outcome.attention) {
         addAttentionItem(state, outcome.attention);
@@ -161,30 +161,34 @@ export async function runShift({ config, repoUrl = '', signal, stayActive = true
     }
 
     if (signal?.aborted) {
+      state.qualityGate = await runQualityGate({ repoPath: repoInfo.path, sonarConfig: config.sonar, logger });
       state.status = STATUS.STOPPED;
       state.phase = 'idle';
       state.nextScanAt = null;
       state.elapsedMs = baseElapsedMs + (Date.now() - runStartMs);
       saveCheckpoint(config.checkpointPath, state);
       writeTestReports({ stateDir: config.stateDir, state });
-      logger.warn('Night Shift stopped gracefully; checkpoint preserved.', {}, 'runner');
+      logger.warn('Night Shift stopped gracefully; Morning Reporter finalized.', {}, 'runner');
       return state;
     }
 
+    state.qualityGate = await runQualityGate({ repoPath: repoInfo.path, sonarConfig: config.sonar, logger });
+    saveCheckpoint(config.checkpointPath, state);
+
     if (startIdx < state.steps.length) {
       state.metrics.cyclesCompleted = (state.metrics.cyclesCompleted || 0) + 1;
-      writeTestReports({ stateDir: config.stateDir, state });
     }
 
     if (stayActive) {
       await watchRepoLoop({ config, repoInfo, state, logger, omega, signal, startMs: runStartMs, baseElapsedMs });
+      state.qualityGate = await runQualityGate({ repoPath: repoInfo.path, sonarConfig: config.sonar, logger });
       state.status = STATUS.STOPPED;
       state.phase = 'idle';
       state.nextScanAt = null;
       state.elapsedMs = baseElapsedMs + (Date.now() - runStartMs);
       saveCheckpoint(config.checkpointPath, state);
       writeTestReports({ stateDir: config.stateDir, state });
-      logger.warn('Night Shift stopped by user; all logs and Morning Report preserved.', {}, 'runner');
+      logger.warn('Night Shift stopped by user; Morning Reporter finalized and saved.', {}, 'runner');
       return state;
     }
 

@@ -71,7 +71,12 @@ export function loadConfig() {
     stateLogPath: path.join(stateDir, 'state.log'),
     stateJsonlPath: path.join(stateDir, 'state.jsonl'),
     morningReportJsonPath: path.join(stateDir, 'morning-report.json'),
-    morningReportMdPath: path.join(stateDir, 'morning-report.md')
+    morningReportMdPath: path.join(stateDir, 'morning-report.md'),
+    sonar: {
+      hostUrl: (process.env.SONAR_HOST_URL || 'https://sonarcloud.io').trim(),
+      projectKey: (process.env.SONAR_PROJECT_KEY || '').trim(),
+      token: (process.env.SONAR_TOKEN || '').trim()
+    }
   };
 }
 

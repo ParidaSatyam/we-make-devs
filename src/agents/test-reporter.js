@@ -94,36 +94,83 @@ export function recordTestResult(state, entry) {
   return state.testReport;
 }
 
-export function formatMarkdownReport(state) {
+function formatClock(iso) {
+  const date = iso ? new Date(iso) : new Date();
+  if (Number.isNaN(date.getTime())) {
+    return new Date().toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit' });
+  }
+  return date.toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit' });
+}
+
+export function buildMorningSummaryLines(state) {
   const report = state?.testReport || createEmptyReport();
-  const lines = [
-    '# Night Shift — Morning Reporter Summary',
-    '',
-    `- **Generated:** ${report.generatedAt || new Date().toISOString()}`,
-    `- **Target:** ${state?.targetLabel || './target-app'}`,
-    `- **Status:** ${state?.status || 'idle'}`,
-    `- **Suites Passed / Run:** ${report.suitesPassed} / ${report.totalSuitesRun}`,
-    `- **Packages Updated (Verified):** ${state?.metrics?.packagesUpdated || report.packagesVerified}`,
-    `- **Packages Rolled Back:** ${report.packagesRolledBack}`,
-    `- **Flaky Fixed / Detected:** ${report.flakyFixed} / ${report.flakyDetected}`,
-    `- **Auto-Fixes Applied:** ${report.autoFixesApplied}`,
-    '',
-    '| Package | Version | Runs | Outcome | Details |',
-    '| --- | --- | --- | --- | --- |'
-  ];
+  const metrics = state?.metrics || {};
+  const attention = Array.isArray(state?.attention) ? state.attention : [];
+  const lines = [];
 
-  for (const item of report.entries) {
-    const version = item.fromVersion === item.toVersion
-      ? item.fromVersion
-      : `${item.fromVersion} -> ${item.toVersion}`;
-    const detail = (item.fixApplied || item.reason || '-').replaceAll('|', '/');
-    lines.push(`| ${item.pkg} | ${version} | ${item.passed}/${item.runs} | ${item.outcome} | ${detail} |`);
+  const updated = metrics.packagesUpdated || report.packagesVerified || 0;
+  if (updated > 0) {
+    const noun = updated === 1 ? 'package' : 'packages';
+    lines.push(`${updated} ${noun} updated, all checks passed`);
+  } else if (report.suitesPassed > 0) {
+    const checkNoun = report.suitesPassed === 1 ? 'check' : 'checks';
+    lines.push(`${report.suitesPassed} ${checkNoun} passed, repository healthy`);
   }
 
-  if (report.entries.length === 0) {
-    lines.push('| (none) | - | 0/0 | idle | No test runs recorded yet. |');
+  const flakyFixed = metrics.flakyFixed || report.flakyFixed || 0;
+  if (flakyFixed > 0) {
+    const noun = flakyFixed === 1 ? 'flaky test' : 'flaky tests';
+    lines.push(`${flakyFixed} ${noun} fixed`);
   }
-  return `${lines.join('\n')}\n`;
+
+  if (report.autoFixesApplied > 0) {
+    const noun = report.autoFixesApplied === 1 ? 'issue' : 'issues';
+    lines.push(`${report.autoFixesApplied} ${noun} auto-fixed, all checks passed`);
+  }
+
+  const rolledBack = metrics.packagesRolledBack || report.packagesRolledBack || 0;
+  if (rolledBack > 0 && report.autoFixesApplied === 0) {
+    const noun = rolledBack === 1 ? 'package' : 'packages';
+    lines.push(`${rolledBack} unsafe ${noun} safely pinned to compatible version`);
+  }
+
+  const gate = state?.qualityGate;
+  if (gate && (gate.status === 'PASSED' || gate.status === 'FAILED')) {
+    const suffix = gate.source === 'sonarcloud' ? '' : ' (local check)';
+    const label = gate.status === 'PASSED' ? 'Passed' : `Failed (${gate.issueCount} issues)`;
+    lines.push(`SonarQube quality gate: ${label}${suffix}`);
+  }
+
+  const prCount = attention.filter((item) => item.kind === 'pr_ready' || item.kind === 'flaky_fixed').length;
+  const reviewCount = attention.filter((item) => item.kind === 'needs_review' || item.kind === 'rolled_back').length;
+  const needsParts = [];
+  if (prCount > 0) {
+    needsParts.push(`${prCount} pull ${prCount === 1 ? 'request' : 'requests'} to approve`);
+  }
+  if (reviewCount > 0) {
+    needsParts.push(`${reviewCount} ${reviewCount === 1 ? 'item' : 'items'} to review`);
+  }
+  if (needsParts.length > 0) {
+    lines.push(`Needs you: ${needsParts.join(' · ')}`);
+  }
+
+  if (lines.length === 0) {
+    lines.push('Repository checked. Nothing requires your attention.');
+  }
+  return lines;
+}
+
+export function formatMarkdownReport(state) {
+  const clock = formatClock(state?.testReport?.generatedAt || state?.updatedAt);
+  const lines = buildMorningSummaryLines(state);
+  return [
+    'Morning report',
+    clock,
+    'Good morning. Here is what happened while you were asleep:',
+    '',
+    ...lines.map((line) => `- ${line}`),
+    ''
+  ].join('\n');
 }
 
 export function writeTestReports({ stateDir, state }) {

@@ -50,19 +50,28 @@
 
       <section class="panel" aria-label="Two-agent pipeline tracker">
         <div class="panel-header">
-          <h2 class="panel-title">Two-Agent Pipeline</h2>
-          <span id="pipeline-meta" class="mono-meta">0 / 0 steps</span>
+          <div class="panel-title-group">
+            <h2 class="panel-title">Two-Agent Pipeline</h2>
+            <span id="sonar-gate-pill" class="status-pill status-idle">
+              <span class="status-dot"></span>
+              <span id="sonar-gate-text">SonarQube: Pending</span>
+            </span>
+          </div>
+          <span id="pipeline-meta" class="mono-meta">Idle</span>
         </div>
         <div id="pipeline-container" class="pipeline-lanes"></div>
       </section>
 
-      <section class="panel" aria-label="Morning Reporter summary">
+      <section class="panel" aria-label="Morning report summary">
         <div class="panel-header logs-header">
           <div class="panel-title-group">
-            <h2 class="panel-title">Morning Reporter</h2>
-            <span id="report-meta" class="mono-meta">0/0 runs passed</span>
+            <h2 class="panel-title">Morning report</h2>
+            <span id="report-meta" class="mono-meta">Ready</span>
           </div>
-          <button id="btn-copy-report" class="btn btn-secondary btn-xs" type="button">Copy MD</button>
+          <div class="btn-row">
+            <button id="btn-view-report" class="btn btn-secondary btn-xs" type="button" disabled>View popup</button>
+            <button id="btn-copy-report" class="btn btn-secondary btn-xs" type="button" disabled>Copy MD</button>
+          </div>
         </div>
         <div id="report-container"></div>
       </section>
@@ -93,6 +102,23 @@
           <div id="attention-list" class="attention-list"></div>
         </section>
       </section>
+    </div>
+
+    <div id="morning-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="morning-modal-title">
+      <div class="modal-card">
+        <div class="modal-header">
+          <div>
+            <h2 id="morning-modal-title" class="modal-title">Morning report</h2>
+            <p id="morning-modal-time" class="modal-time">--:--</p>
+          </div>
+          <button id="btn-close-modal" class="btn btn-ghost btn-xs" type="button" aria-label="Close morning report">Close</button>
+        </div>
+        <div id="morning-modal-body" class="modal-body"></div>
+        <div class="modal-footer">
+          <button id="btn-modal-copy" class="btn btn-secondary" type="button">Copy</button>
+          <button id="btn-modal-done" class="btn btn-primary" type="button">Done</button>
+        </div>
+      </div>
     </div>
 
     <script type="module" src="./js/app.js"></script>

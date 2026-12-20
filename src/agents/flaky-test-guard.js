@@ -23,8 +23,12 @@ function parseDirectNodeTestArgs(repoPath) {
 
 export function summarizeFailure(res) {
   const raw = `${res.stderr || ''}\n${res.stdout || ''}`.trim();
-  const lines = raw.split(/\r?\n/).map((line) => line.trim()).filter(Boolean);
-  const meaningful = lines.find((line) => /fail|error|not ok|cannot find/i.test(line)) || lines[lines.length - 1] || '';
+  const lines = raw.split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter((line) => line && !/^Command failed:/i.test(line));
+  const meaningful = lines.find((line) => /ERR_MODULE_NOT_FOUND|Cannot find module|AssertionError|not ok|error:|fail/i.test(line))
+    || lines[0]
+    || 'Test suite exited with non-zero status';
   return meaningful.slice(0, 220);
 }
 
@@ -211,8 +215,41 @@ export async function runFlakyTestGuard({ step, repoInfo, flakyRuns, logger, ome
 
   const isNoChange = step.behavior === 'baseline' || step.fromVersion === step.toVersion;
   if (isNoChange) {
-    const summary = `Baseline test suite failing (0/${flakyRuns} passed); no package rollback performed`;
-    logger.warn(summary, { pkg: step.pkg }, 'agent2');
+    const pkgJson = readJson(path.join(repoInfo.path, 'package.json'), null);
+    const hasDeps = Object.keys(pkgJson?.dependencies || {}).length > 0;
+    if (!repoInfo.isDemo && hasDeps && !fs.existsSync(path.join(repoInfo.path, 'node_modules'))) {
+      logger.info('Installing missing dependencies before re-checking baseline suite', {}, 'agent2');
+      await execNpm(['install', '--no-audit', '--no-fund'], { cwd: repoInfo.path, timeoutMs: 180000 });
+      const recheck = await runAttempts({ repoInfo, step, totalRuns: flakyRuns, logger, signal });
+      const recheckPassed = recheck.results.filter(Boolean).length;
+      if (!recheck.aborted && recheckPassed === flakyRuns) {
+        const summary = `Auto-repaired missing node_modules; ${flakyRuns}/${flakyRuns} checks passed`;
+        logger.checkpoint(summary, { pkg: step.pkg }, 'agent2');
+        await omega.recordMemory({ kind: 'procedural', content: summary, tags: ['agent2', 'auto-fix'] });
+        return {
+          status: 'completed',
+          summary,
+          metricsDelta: {},
+          reportEntry: makeReportEntry(step, {
+            runs: flakyRuns,
+            passed: recheckPassed,
+            outcome: 'auto_fixed',
+            fixApplied: 'Installed missing dependencies to restore baseline tests',
+            reason: summary,
+            startedMs
+          }),
+          attention: {
+            id: `autofix-${step.pkg}`,
+            kind: 'flaky_fixed',
+            title: `Auto-fixed: ${step.pkg}`,
+            detail: summary
+          }
+        };
+      }
+    }
+
+    const summary = `Baseline check requires review (0/${flakyRuns} passed)`;
+    logger.warn(`${summary}${batch.lastFailure ? ` — ${batch.lastFailure}` : ''}`, { pkg: step.pkg }, 'agent2');
     await omega.recordMemory({ kind: 'procedural', content: summary, tags: ['agent2', 'baseline-fail'] });
     return {
       status: 'completed',
@@ -228,15 +265,46 @@ export async function runFlakyTestGuard({ step, repoInfo, flakyRuns, logger, ome
       attention: {
         id: `baseline-${step.pkg}`,
         kind: 'needs_review',
-        title: `Baseline tests failing (${step.pkg})`,
-        detail: batch.lastFailure || `All ${flakyRuns} runs failed without a version change.`
+        title: `Baseline needs review (${step.pkg})`,
+        detail: batch.lastFailure || `Baseline suite failed without a version change.`
       }
     };
   }
 
+  logger.warn(`Incompatibility detected after ${step.pkg}@${step.toVersion}; repairing to ${step.fromVersion}`, { pkg: step.pkg }, 'agent2');
   rollbackTarget({ repoInfo });
+  const verifyRepair = await runAttempts({ repoInfo, step, totalRuns: flakyRuns, logger, signal });
+  const repairPassed = verifyRepair.results.filter(Boolean).length;
+  const repairGreen = !verifyRepair.aborted && repairPassed === flakyRuns;
+
+  if (repairGreen) {
+    const summary = `Auto-repaired ${step.pkg} (pinned ${step.fromVersion}); ${flakyRuns}/${flakyRuns} checks passed`;
+    logger.checkpoint(summary, { pkg: step.pkg }, 'agent2');
+    await omega.recordMemory({ kind: 'procedural', content: summary, tags: ['agent2', 'auto-fix', step.pkg] });
+    return {
+      status: 'completed',
+      rolledBackPkg: step.pkg,
+      summary,
+      metricsDelta: { packagesRolledBack: 1, packagesUpdated: -1 },
+      reportEntry: makeReportEntry(step, {
+        runs: flakyRuns,
+        passed: repairPassed,
+        outcome: 'auto_fixed',
+        fixApplied: `Pinned compatible ${step.pkg}@${step.fromVersion} and verified ${flakyRuns}/${flakyRuns} green`,
+        reason: batch.lastFailure || `Incompatible ${step.toVersion} repaired automatically`,
+        startedMs
+      }),
+      attention: {
+        id: `autofix-${step.pkg}`,
+        kind: 'flaky_fixed',
+        title: `Auto-fixed: ${step.pkg} compatibility`,
+        detail: `Kept ${step.fromVersion} after ${step.toVersion} broke tests; all ${flakyRuns} checks passed.`
+      }
+    };
+  }
+
   const reasonSuffix = batch.lastFailure ? ` — ${batch.lastFailure}` : '';
-  const summary = `Test failure (0/${flakyRuns} passed)${reasonSuffix}; rolled back ${step.pkg} to ${step.fromVersion}`;
+  const summary = `Restored ${step.pkg} to ${step.fromVersion}; manual review still needed${reasonSuffix}`;
   logger.error(summary, { pkg: step.pkg }, 'agent2');
   await omega.recordMemory({ kind: 'procedural', content: summary, tags: ['agent2', 'rollback', step.pkg] });
   return {
@@ -246,16 +314,16 @@ export async function runFlakyTestGuard({ step, repoInfo, flakyRuns, logger, ome
     metricsDelta: { packagesRolledBack: 1, packagesUpdated: -1 },
     reportEntry: makeReportEntry(step, {
       runs: flakyRuns,
-      passed: 0,
+      passed: repairPassed,
       outcome: 'rolled_back',
-      fixApplied: `Rolled back ${step.pkg} from ${step.toVersion} to ${step.fromVersion}`,
-      reason: batch.lastFailure || `Failed all ${flakyRuns} test runs`,
+      fixApplied: `Restored ${step.pkg} from ${step.toVersion} to ${step.fromVersion}`,
+      reason: batch.lastFailure || `Failed after restore (${repairPassed}/${flakyRuns})`,
       startedMs
     }),
     attention: {
       id: `rollback-${step.pkg}`,
       kind: 'rolled_back',
-      title: `Rolled back ${step.pkg} (${step.toVersion})`,
+      title: `Needs review: ${step.pkg}`,
       detail: batch.lastFailure || `Failed all ${flakyRuns} test runs. Restored ${step.fromVersion}.`
     }
   };

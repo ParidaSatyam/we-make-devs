@@ -55,27 +55,46 @@ function wrapWithTraced(fn, logger) {
 
 export async function createOmegaBridge({ omegaDir, logger, memoryEnabled = true }) {
   ensureDir(omegaDir);
-  const memoryStore = initMemoryStore(omegaDir, logger, memoryEnabled);
+  let memoryStore = initMemoryStore(omegaDir, logger, memoryEnabled);
+  let switchedToInMemory = false;
   const durable = await initDurableStore(omegaDir, logger);
   let recordsWritten = 0;
+
+  async function writeRecord(payload) {
+    await memoryStore.put(payload);
+    recordsWritten += 1;
+    return true;
+  }
 
   async function recordMemory({ kind = 'procedural', content, tags = [] }) {
     if (!memoryStore || typeof memoryStore.put !== 'function') {
       return false;
     }
+    const payload = {
+      scope: 'workspace',
+      workspaceId: 'night-shift',
+      ownerId: 'night-shift',
+      kind: String(kind || 'procedural'),
+      content: String(content || ''),
+      tags: Array.isArray(tags) ? tags.map(String) : [],
+      importance: 0.7
+    };
     try {
-      await memoryStore.put({
-        scope: 'workspace',
-        workspaceId: 'night-shift',
-        ownerId: 'night-shift',
-        kind: String(kind || 'procedural'),
-        content: String(content || ''),
-        tags: Array.isArray(tags) ? tags.map(String) : [],
-        importance: 0.7
-      });
-      recordsWritten += 1;
-      return true;
+      return await writeRecord(payload);
     } catch (err) {
+      const { InMemoryMemoryStore } = omegaMemory;
+      const isSymlinkEperm = !switchedToInMemory && err.code === 'EPERM' && String(err.message).includes('symlink');
+      if (isSymlinkEperm && typeof InMemoryMemoryStore === 'function') {
+        switchedToInMemory = true;
+        memoryStore = new InMemoryMemoryStore();
+        logger.info('Switched Omega memory to InMemoryMemoryStore (Windows symlink lock unavailable)', {}, 'omega');
+        try {
+          return await writeRecord(payload);
+        } catch (fallbackErr) {
+          logger.warn(`Omega memory write skipped: ${fallbackErr.message}`, {}, 'omega');
+          return false;
+        }
+      }
       logger.warn(`Omega memory write skipped: ${err.message}`, {}, 'omega');
       return false;
     }
