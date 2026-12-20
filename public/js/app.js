@@ -1,9 +1,10 @@
-import { fetchLogs, fetchStatus, resetShift, startShift, stopShift } from './api.js';
+import { fetchLogs, fetchReport, fetchStatus, resetShift, startShift, stopShift } from './api.js';
 import { formatStatusLabel } from './format.js';
 import { renderAttention } from './render-attention.js';
 import { renderKpis } from './render-kpis.js';
 import { renderLogs } from './render-logs.js';
 import { renderPipeline } from './render-pipeline.js';
+import { renderReport } from './render-report.js';
 
 const els = {
   statusPill: document.getElementById('status-pill'),
@@ -18,6 +19,9 @@ const els = {
   kpis: document.getElementById('kpi-row'),
   pipeline: document.getElementById('pipeline-container'),
   pipelineMeta: document.getElementById('pipeline-meta'),
+  reportContainer: document.getElementById('report-container'),
+  reportMeta: document.getElementById('report-meta'),
+  btnCopyReport: document.getElementById('btn-copy-report'),
   logViewer: document.getElementById('log-viewer'),
   logFileLabel: document.getElementById('log-file-label'),
   attentionList: document.getElementById('attention-list'),
@@ -44,11 +48,22 @@ function updateHeader(status) {
     ? (status.status === 'resumed' ? 'resumed' : 'running')
     : (status.status || 'idle');
 
+  let labelText = formatStatusLabel(pillState);
+  if (status.isRunning) {
+    if (status.phase === 'repairing') {
+      labelText = 'Running · Repairing';
+    } else if (status.phase === 'verifying') {
+      labelText = 'Running · Verifying';
+    } else if (status.phase === 'watching') {
+      labelText = 'Running · Watching';
+    }
+  }
   els.statusPill.className = `status-pill status-${pillState}`;
-  els.statusText.textContent = formatStatusLabel(pillState);
+  els.statusText.textContent = labelText;
 
   const storeName = status.omega?.durableStore || 'file-atomic';
-  els.targetMeta.textContent = `Target: ${status.targetLabel || './target-app'} · Store: ${storeName}`;
+  const memCount = status.omega?.memoryRecords || 0;
+  els.targetMeta.textContent = `Target: ${status.targetLabel || './target-app'} · Store: ${storeName} · ${memCount} memories`;
 
   els.btnStart.disabled = Boolean(status.isRunning);
   els.btnStop.disabled = !status.isRunning;
@@ -69,6 +84,7 @@ async function refresh() {
     updateHeader(status);
     renderKpis(els.kpis, status);
     renderPipeline(els.pipeline, els.pipelineMeta, status);
+    renderReport(els.reportContainer, els.reportMeta, status.testReport || {});
     renderLogs(els.logViewer, els.logFileLabel, logs);
     renderAttention(els.attentionList, els.attentionCount, status.attention || []);
   } catch (err) {
@@ -119,6 +135,18 @@ for (const chip of els.filterChips) {
     refresh();
   });
 }
+
+els.btnCopyReport.addEventListener('click', async () => {
+  showError('');
+  try {
+    const payload = await fetchReport();
+    await navigator.clipboard.writeText(payload.markdown || '');
+    els.btnCopyReport.textContent = 'Copied';
+    setTimeout(() => { els.btnCopyReport.textContent = 'Copy MD'; }, 1500);
+  } catch (err) {
+    showError(`Unable to copy report: ${err.message}`);
+  }
+});
 
 refresh();
 setInterval(refresh, 2000);

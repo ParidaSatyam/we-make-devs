@@ -62,6 +62,12 @@ export async function runDependencyUpdate({ step, repoInfo, logger, omega }) {
     return { status: 'completed', summary, metricsDelta: { packagesChecked: 1 } };
   }
 
+  if (step.fromVersion && step.fromVersion === step.toVersion) {
+    const summary = `${step.pkg} already at ${step.toVersion}; skipped reinstall`;
+    logger.info(summary, { pkg: step.pkg }, 'agent1');
+    return { status: 'completed', summary, metricsDelta: { packagesChecked: 1 } };
+  }
+
   if (repoInfo.isDemo) {
     return runDemoUpdate({ step, repoInfo, logger, omega });
   }

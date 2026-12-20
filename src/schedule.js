@@ -40,7 +40,12 @@ async function runDueCheck() {
   schedule.cadenceMinutes = cadenceMinutes;
   writeJsonAtomic(config.schedulePath, schedule);
 
-  const result = await runShift({ config, repoUrl: config.defaultRepoUrl, signal: controller.signal });
+  const result = await runShift({
+    config,
+    repoUrl: config.defaultRepoUrl,
+    signal: controller.signal,
+    stayActive: !once
+  });
   schedule.lastRunAt = new Date().toISOString();
   schedule.lastRunId = result.runId;
   schedule.status = result.status;
@@ -48,7 +53,9 @@ async function runDueCheck() {
 }
 
 async function main() {
-  const endAt = Date.now() + config.shiftDurationHours * 60 * 60 * 1000;
+  const endAt = config.shiftDurationHours > 0
+    ? Date.now() + config.shiftDurationHours * 60 * 60 * 1000
+    : Infinity;
   do {
     await runDueCheck();
     if (once || controller.signal.aborted || Date.now() >= endAt) {

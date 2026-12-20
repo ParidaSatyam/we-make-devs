@@ -78,6 +78,12 @@ export async function resolveTargetRepo({ repoUrl, defaultRepoPath, reposDir, mo
       throw new Error(`git clone failed: ${cloneRes.stderr.trim()}`);
     }
   }
+  const pkgJson = readRepoPackageJson(targetDir);
+  const hasDeps = Object.keys(pkgJson.dependencies || {}).length > 0;
+  if (hasDeps && !fs.existsSync(path.join(targetDir, 'node_modules'))) {
+    logger.info(`Installing dependencies in ${slug}`, { targetDir }, 'runner');
+    await execNpm(['install', '--no-audit', '--no-fund'], { cwd: targetDir, timeoutMs: 180000 });
+  }
   return { path: targetDir, label: slug, repoUrl: cleanUrl, isDemo: false };
 }
 

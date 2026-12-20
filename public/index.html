@@ -38,7 +38,7 @@
             aria-label="Target GitHub repository URL"
             autocomplete="off"
           />
-          <button id="btn-start" class="btn btn-primary" type="submit">Start / Resume Shift</button>
+          <button id="btn-start" class="btn btn-primary" type="submit">Start Night Shift</button>
           <button id="btn-stop" class="btn btn-secondary" type="button" disabled>Stop</button>
           <button id="btn-reset" class="btn btn-ghost" type="button">Reset</button>
         </form>
@@ -54,6 +54,17 @@
           <span id="pipeline-meta" class="mono-meta">0 / 0 steps</span>
         </div>
         <div id="pipeline-container" class="pipeline-lanes"></div>
+      </section>
+
+      <section class="panel" aria-label="Morning Reporter summary">
+        <div class="panel-header logs-header">
+          <div class="panel-title-group">
+            <h2 class="panel-title">Morning Reporter</h2>
+            <span id="report-meta" class="mono-meta">0/0 runs passed</span>
+          </div>
+          <button id="btn-copy-report" class="btn btn-secondary btn-xs" type="button">Copy MD</button>
+        </div>
+        <div id="report-container"></div>
       </section>
 
       <section class="bottom-grid">

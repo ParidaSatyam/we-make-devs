@@ -66,10 +66,12 @@ export async function createOmegaBridge({ omegaDir, logger, memoryEnabled = true
     try {
       await memoryStore.put({
         scope: 'workspace',
+        workspaceId: 'night-shift',
         ownerId: 'night-shift',
-        kind,
-        content,
-        tags
+        kind: String(kind || 'procedural'),
+        content: String(content || ''),
+        tags: Array.isArray(tags) ? tags.map(String) : [],
+        importance: 0.7
       });
       recordsWritten += 1;
       return true;

@@ -4,20 +4,30 @@ import { ensureDir, timestampSlug } from './fs-safe.js';
 
 const VALID_LEVELS = new Set(['INFO', 'CHECKPOINT', 'WARN', 'ERROR']);
 
-export function createRunLogger({ runsDir, logFileBase, silent = false }) {
+export function createRunLogger({ runsDir, stateDir, logFileBase, silent = false }) {
   ensureDir(runsDir);
+  if (stateDir) {
+    ensureDir(stateDir);
+  }
   const baseName = logFileBase || `night-shift-${timestampSlug()}`;
   const textPath = path.join(runsDir, `${baseName}.log`);
   const jsonlPath = path.join(runsDir, `${baseName}.jsonl`);
+  const stateTextPath = stateDir ? path.join(stateDir, 'state.log') : '';
+  const stateJsonlPath = stateDir ? path.join(stateDir, 'state.jsonl') : '';
 
   function write(level, message, meta = {}, source = 'runner') {
     const normalized = VALID_LEVELS.has(level) ? level : 'INFO';
     const ts = new Date().toISOString();
     const textLine = `[${ts}] [${normalized}] [${source}] ${message}`;
     const event = { ts, level: normalized, source, message, meta };
+    const jsonLine = `${JSON.stringify(event)}\n`;
 
     fs.appendFileSync(textPath, `${textLine}\n`, 'utf8');
-    fs.appendFileSync(jsonlPath, `${JSON.stringify(event)}\n`, 'utf8');
+    fs.appendFileSync(jsonlPath, jsonLine, 'utf8');
+    if (stateTextPath) {
+      fs.appendFileSync(stateTextPath, `${textLine}\n`, 'utf8');
+      fs.appendFileSync(stateJsonlPath, jsonLine, 'utf8');
+    }
     if (!silent) {
       console.log(textLine);
     }
@@ -47,15 +57,25 @@ export function findLatestLogBase(runsDir) {
   return files[files.length - 1].replace(/\.jsonl$/, '');
 }
 
-export function readLogEntries({ runsDir, logFileBase, level = 'ALL', limit = 200 }) {
-  const baseName = logFileBase || findLatestLogBase(runsDir);
-  if (!baseName) {
-    return { logFile: '', entries: [] };
+export function readLogEntries({ runsDir, stateDir, scope = 'run', logFileBase, level = 'ALL', limit = 200 }) {
+  let jsonlPath = '';
+  let logFile = '';
+
+  if (scope === 'all' && stateDir) {
+    jsonlPath = path.join(stateDir, 'state.jsonl');
+    logFile = 'state/state.log';
+  } else {
+    const baseName = logFileBase || findLatestLogBase(runsDir);
+    if (!baseName) {
+      return { logFile: '', entries: [] };
+    }
+    const safeBase = path.basename(baseName);
+    jsonlPath = path.join(runsDir, `${safeBase}.jsonl`);
+    logFile = `${safeBase}.log`;
   }
-  const safeBase = path.basename(baseName);
-  const jsonlPath = path.join(runsDir, `${safeBase}.jsonl`);
+
   if (!fs.existsSync(jsonlPath)) {
-    return { logFile: `${safeBase}.log`, entries: [] };
+    return { logFile, entries: [] };
   }
 
   const wantedLevel = String(level || 'ALL').toUpperCase();
@@ -77,7 +97,7 @@ export function readLogEntries({ runsDir, logFileBase, level = 'ALL', limit = 20
     }
   }
   return {
-    logFile: `${safeBase}.log`,
+    logFile,
     entries: parsed.slice(-maxItems)
   };
 }

@@ -14,8 +14,9 @@ export function buildNightShiftWorkflow({ omega, steps, logger }) {
     let prevId = 'input';
 
     for (const step of steps) {
+      const toolName = step.id.replace(/[^A-Za-z0-9_]/g, '_');
       const nodeTool = tool({
-        name: step.agent === 'agent1' ? 'update_dependency' : 'verify_flaky_tests',
+        name: toolName,
         description: step.title,
         inputSchema: { stepId: 'string' },
         execute: ({ stepId }) => ({ ok: true, stepId, pkg: step.pkg })

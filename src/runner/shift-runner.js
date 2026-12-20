@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { runDependencyUpdate } from '../agents/dependency-updater.js';
 import { runFlakyTestGuard } from '../agents/flaky-test-guard.js';
+import { recordTestResult, writeTestReports } from '../agents/test-reporter.js';
 import { createOmegaBridge } from '../omega/adapter.js';
 import { buildNightShiftWorkflow } from '../omega/workflow.js';
 import {
@@ -11,12 +12,14 @@ import {
   loadCheckpoint,
   markResumed,
   saveCheckpoint,
+  syncPairedUpdateStep,
   updateStep
 } from '../state/checkpoint.js';
 import { buildMaintenancePlan } from '../state/planner.js';
 import { sleep } from '../utils/fs-safe.js';
 import { createRunLogger } from '../utils/logger.js';
 import { resolveTargetRepo } from '../utils/repo.js';
+import { watchRepoLoop } from './watchdog-runner.js';
 
 function applyMetricsDelta(state, delta = {}) {
   for (const [key, value] of Object.entries(delta)) {
@@ -25,32 +28,34 @@ function applyMetricsDelta(state, delta = {}) {
   }
 }
 
-async function prepareCheckpoint({ config, repoUrl, preserveProgress = false }) {
+async function prepareCheckpoint({ config, repoUrl }) {
   const existing = loadCheckpoint(config.checkpointPath);
-  const canResume = existing
-    && existing.status !== STATUS.COMPLETED
-    && getNextIncompleteIndex(existing) < existing.steps.length;
-
   const cleanUrl = (repoUrl || '').trim();
-  if (canResume && cleanUrl && cleanUrl !== existing.repoUrl) {
+  const hasIncomplete = existing && getNextIncompleteIndex(existing) < existing.steps.length;
+  const canResumeWatching = existing && !hasIncomplete && existing.status !== STATUS.IDLE;
+
+  if ((hasIncomplete || canResumeWatching) && cleanUrl && cleanUrl !== existing.repoUrl) {
     throw new Error('Active checkpoint targets a different repository. Reset before switching repos.');
   }
 
   const logger = createRunLogger({
     runsDir: config.runsDir,
-    logFileBase: canResume ? existing.logFileBase : undefined
+    stateDir: config.stateDir,
+    logFileBase: existing ? existing.logFileBase : undefined
   });
   const repoInfo = await resolveTargetRepo({
-    repoUrl: canResume ? existing.repoUrl : (cleanUrl || config.defaultRepoUrl),
+    repoUrl: existing ? existing.repoUrl : (cleanUrl || config.defaultRepoUrl),
     defaultRepoPath: config.defaultRepoPath,
     reposDir: config.reposDir,
     mode: config.mode,
     logger
   });
 
-  if (canResume) {
+  if (hasIncomplete) {
     const priorStatus = existing.status;
     markResumed(existing, priorStatus);
+    existing.phase = 'executing';
+    existing.nextScanAt = null;
     saveCheckpoint(config.checkpointPath, existing);
     logger.checkpoint(
       `Resumed from step ${existing.recovery.resumedFromStep}/${existing.totalSteps} (prior status: ${priorStatus})`,
@@ -60,10 +65,16 @@ async function prepareCheckpoint({ config, repoUrl, preserveProgress = false }) 
     return { state: existing, logger, repoInfo };
   }
 
-  const priorCycles = existing?.metrics?.cyclesCompleted || 0;
-  const priorElapsed = preserveProgress && existing?.status === STATUS.COMPLETED
-    ? (Number(existing.elapsedMs) || 0)
-    : 0;
+  if (canResumeWatching) {
+    existing.status = STATUS.RUNNING;
+    existing.phase = 'watching';
+    existing.pid = process.pid;
+    existing.nextScanAt = null;
+    saveCheckpoint(config.checkpointPath, existing);
+    logger.checkpoint(`Resumed active Night Shift watch session ${existing.runId}`, {}, 'runner');
+    return { state: existing, logger, repoInfo };
+  }
+
   const steps = await buildMaintenancePlan({ repoInfo, logger });
   const state = createInitialCheckpoint({
     runId: randomUUID().slice(0, 8),
@@ -73,15 +84,13 @@ async function prepareCheckpoint({ config, repoUrl, preserveProgress = false }) 
     steps,
     mode: repoInfo.isDemo ? 'demo' : 'live'
   });
-  state.metrics.cyclesCompleted = priorCycles;
-  state.elapsedMs = priorElapsed;
   saveCheckpoint(config.checkpointPath, state);
-  logger.checkpoint(`Started new Night Shift run ${state.runId} (${steps.length} steps)`, {}, 'runner');
+  logger.checkpoint(`Started Night Shift run ${state.runId} (${steps.length} steps)`, {}, 'runner');
   return { state, logger, repoInfo };
 }
 
-export async function runShift({ config, repoUrl = '', signal, preserveProgress = false }) {
-  const { state, logger, repoInfo } = await prepareCheckpoint({ config, repoUrl, preserveProgress });
+export async function runShift({ config, repoUrl = '', signal, stayActive = true }) {
+  const { state, logger, repoInfo } = await prepareCheckpoint({ config, repoUrl });
   const omega = await createOmegaBridge({
     omegaDir: config.omegaDir,
     logger,
@@ -99,26 +108,19 @@ export async function runShift({ config, repoUrl = '', signal, preserveProgress 
     const startIdx = getNextIncompleteIndex(state);
     for (let idx = startIdx; idx < state.steps.length; idx += 1) {
       if (signal?.aborted) {
-        state.status = STATUS.STOPPED;
-        state.elapsedMs = baseElapsedMs + (Date.now() - runStartMs);
-        saveCheckpoint(config.checkpointPath, state);
-        logger.warn(`Paused gracefully before step ${idx + 1}/${state.totalSteps}`, {}, 'runner');
-        return state;
+        break;
       }
 
       const step = state.steps[idx];
       const stepStarted = Date.now();
+      state.phase = 'executing';
       updateStep(state, idx, { status: 'running', attempts: (step.attempts || 0) + 1, startedAt: new Date().toISOString() });
       saveCheckpoint(config.checkpointPath, state);
 
       await sleep(config.stepDelayMs, signal);
       if (signal?.aborted) {
         updateStep(state, idx, { status: 'pending' });
-        state.status = STATUS.STOPPED;
-        state.elapsedMs = baseElapsedMs + (Date.now() - runStartMs);
-        saveCheckpoint(config.checkpointPath, state);
-        logger.warn(`Paused gracefully during step ${idx + 1}/${state.totalSteps}`, {}, 'runner');
-        return state;
+        break;
       }
 
       const outcome = await omega.traceSpan(step.id, () => (
@@ -129,13 +131,20 @@ export async function runShift({ config, repoUrl = '', signal, preserveProgress 
 
       if (outcome.aborted) {
         updateStep(state, idx, { status: 'pending' });
-        state.status = STATUS.STOPPED;
-        state.elapsedMs = baseElapsedMs + (Date.now() - runStartMs);
-        saveCheckpoint(config.checkpointPath, state);
-        return state;
+        break;
       }
 
       applyMetricsDelta(state, outcome.metricsDelta);
+      if (outcome.rolledBackPkg) {
+        syncPairedUpdateStep(state, outcome.rolledBackPkg, {
+          status: 'rolled_back',
+          summary: `Rolled back to ${step.fromVersion} after test failure`
+        });
+      }
+      if (outcome.reportEntry) {
+        recordTestResult(state, outcome.reportEntry);
+        writeTestReports({ stateDir: config.stateDir, state });
+      }
       if (outcome.attention) {
         addAttentionItem(state, outcome.attention);
       }
@@ -151,26 +160,41 @@ export async function runShift({ config, repoUrl = '', signal, preserveProgress 
       logger.checkpoint(`Saved checkpoint after step ${idx + 1}/${state.totalSteps}: ${outcome.status}`, { stepId: step.id }, 'runner');
     }
 
+    if (signal?.aborted) {
+      state.status = STATUS.STOPPED;
+      state.phase = 'idle';
+      state.nextScanAt = null;
+      state.elapsedMs = baseElapsedMs + (Date.now() - runStartMs);
+      saveCheckpoint(config.checkpointPath, state);
+      writeTestReports({ stateDir: config.stateDir, state });
+      logger.warn('Night Shift stopped gracefully; checkpoint preserved.', {}, 'runner');
+      return state;
+    }
+
+    if (startIdx < state.steps.length) {
+      state.metrics.cyclesCompleted = (state.metrics.cyclesCompleted || 0) + 1;
+      writeTestReports({ stateDir: config.stateDir, state });
+    }
+
+    if (stayActive) {
+      await watchRepoLoop({ config, repoInfo, state, logger, omega, signal, startMs: runStartMs, baseElapsedMs });
+      state.status = STATUS.STOPPED;
+      state.phase = 'idle';
+      state.nextScanAt = null;
+      state.elapsedMs = baseElapsedMs + (Date.now() - runStartMs);
+      saveCheckpoint(config.checkpointPath, state);
+      writeTestReports({ stateDir: config.stateDir, state });
+      logger.warn('Night Shift stopped by user; all logs and Morning Report preserved.', {}, 'runner');
+      return state;
+    }
+
     state.status = STATUS.COMPLETED;
+    state.phase = 'idle';
     state.completedAt = new Date().toISOString();
     state.elapsedMs = baseElapsedMs + (Date.now() - runStartMs);
-    state.metrics.cyclesCompleted = (state.metrics.cyclesCompleted || 0) + 1;
     saveCheckpoint(config.checkpointPath, state);
-    logger.checkpoint(`Night Shift completed (${state.completedAt})`, { runId: state.runId }, 'runner');
     return state;
   } finally {
     await omega.close();
-  }
-}
-
-export async function runContinuousShift({ config, repoUrl = '', signal }) {
-  const maxMs = config.shiftDurationHours * 60 * 60 * 1000;
-  const started = Date.now();
-  while (!signal?.aborted && Date.now() - started < maxMs) {
-    await runShift({ config, repoUrl, signal, preserveProgress: true });
-    if (signal?.aborted || Date.now() - started >= maxMs) {
-      break;
-    }
-    await sleep(config.loopIntervalMs, signal);
   }
 }

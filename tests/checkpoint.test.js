@@ -3,15 +3,19 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
+import { formatMarkdownReport, recordTestResult } from '../src/agents/test-reporter.js';
 import {
   STATUS,
+  buildPublicStatus,
   createInitialCheckpoint,
   getNextIncompleteIndex,
   loadCheckpoint,
   markResumed,
   saveCheckpoint,
+  syncPairedUpdateStep,
   updateStep
 } from '../src/state/checkpoint.js';
+import { createRunLogger, readLogEntries } from '../src/utils/logger.js';
 import { isValidGitHubUrl } from '../src/utils/repo.js';
 
 test('checkpoint persists atomically and resumes at next incomplete step', () => {
@@ -55,4 +59,52 @@ test('isValidGitHubUrl allows HTTPS GitHub URLs and rejects unsafe values', () =
   assert.equal(isValidGitHubUrl('https://github.com/owner/repo.git'), true);
   assert.equal(isValidGitHubUrl('https://evil.example/owner/repo'), false);
   assert.equal(isValidGitHubUrl('https://github.com/owner/repo;rm -rf /'), false);
+});
+
+test('logger appends all entries to persistent state/state.log and omits 6h fields', () => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'night-shift-log-'));
+  const runsDir = path.join(tmpDir, 'runs');
+  const stateDir = path.join(tmpDir, 'state');
+  const logger = createRunLogger({ runsDir, stateDir, logFileBase: 'night-shift-one', silent: true });
+  logger.checkpoint('First run checkpoint', {}, 'runner');
+
+  const loggerTwo = createRunLogger({ runsDir, stateDir, logFileBase: 'night-shift-two', silent: true });
+  loggerTwo.info('Second run event', {}, 'agent1');
+
+  const all = readLogEntries({ runsDir, stateDir, scope: 'all', level: 'ALL', limit: 50 });
+  assert.equal(all.logFile, 'state/state.log');
+  assert.equal(all.entries.length, 2);
+
+  const pub = buildPublicStatus(null, { isRunning: false, schedule: null });
+  assert.equal('targetDurationMs' in pub, false);
+  assert.equal('shiftProgressPct' in pub, false);
+
+  fs.rmSync(tmpDir, { recursive: true, force: true });
+});
+
+test('test reporter computes exact counts and syncPairedUpdateStep marks rollbacks', () => {
+  const state = createInitialCheckpoint({
+    runId: 'rpt1',
+    targetLabel: './target-app',
+    repoUrl: '',
+    logFileBase: 'night-shift-test',
+    steps: [
+      { id: 'update-legacy-parser', agent: 'agent1', pkg: 'legacy-parser', status: 'completed' },
+      { id: 'verify-legacy-parser', agent: 'agent2', pkg: 'legacy-parser', status: 'rolled_back' }
+    ],
+    mode: 'demo'
+  });
+
+  syncPairedUpdateStep(state, 'legacy-parser', { status: 'rolled_back', summary: 'Rolled back to 0.9.4' });
+  assert.equal(state.steps[0].status, 'rolled_back');
+
+  recordTestResult(state, { pkg: 'tiny-math', fromVersion: '1.2.0', toVersion: '1.3.0', runs: 3, passed: 3, failed: 0, outcome: 'verified', replaceByPkg: true });
+  recordTestResult(state, { pkg: 'legacy-parser', fromVersion: '0.9.4', toVersion: '1.0.0', runs: 3, passed: 0, failed: 3, outcome: 'rolled_back', replaceByPkg: true });
+
+  assert.equal(state.testReport.suitesPassed, 3);
+  assert.equal(state.testReport.totalSuitesRun, 6);
+  assert.equal(state.testReport.packagesVerified, 1);
+  assert.equal(state.testReport.packagesRolledBack, 1);
+  assert.equal(formatMarkdownReport(state).includes('Morning Reporter Summary'), true);
+  assert.equal(formatMarkdownReport(state).includes('| legacy-parser | 0.9.4 -> 1.0.0 | 0/3 | rolled_back |'), true);
 });

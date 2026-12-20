@@ -1,7 +1,32 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { copyFileSafe } from '../utils/fs-safe.js';
+import { copyFileSafe, readJson } from '../utils/fs-safe.js';
 import { execCmd, execNpm } from '../utils/repo.js';
+
+const SIMPLE_ARG_RE = /^[A-Za-z0-9_./-]+$/;
+
+function parseDirectNodeTestArgs(repoPath) {
+  const pkgJson = readJson(path.join(repoPath, 'package.json'), null);
+  const testScript = String(pkgJson?.scripts?.test || '').trim();
+  if (testScript === 'node --test') {
+    return ['--test'];
+  }
+  if (!testScript.startsWith('node --test ')) {
+    return null;
+  }
+  const args = testScript.slice('node --test '.length).trim().split(/\s+/);
+  if (args.length === 0 || !args.every((arg) => SIMPLE_ARG_RE.test(arg))) {
+    return null;
+  }
+  return ['--test', ...args];
+}
+
+export function summarizeFailure(res) {
+  const raw = `${res.stderr || ''}\n${res.stdout || ''}`.trim();
+  const lines = raw.split(/\r?\n/).map((line) => line.trim()).filter(Boolean);
+  const meaningful = lines.find((line) => /fail|error|not ok|cannot find/i.test(line)) || lines[lines.length - 1] || '';
+  return meaningful.slice(0, 220);
+}
 
 function listDemoTests(repoPath) {
   const testsDir = path.join(repoPath, 'tests');
@@ -13,7 +38,7 @@ function listDemoTests(repoPath) {
     .map((file) => path.join(testsDir, file));
 }
 
-async function runSuiteOnce({ repoInfo, step, attempt }) {
+export async function runSuiteOnce({ repoInfo, step, attempt }) {
   const env = {
     ...process.env,
     NIGHT_SHIFT_ACTIVE_PKG: step.pkg,
@@ -22,6 +47,10 @@ async function runSuiteOnce({ repoInfo, step, attempt }) {
   if (repoInfo.isDemo) {
     const files = listDemoTests(repoInfo.path);
     return execCmd(process.execPath, ['--test', ...files], { cwd: repoInfo.path, env, timeoutMs: 30000 });
+  }
+  const directArgs = parseDirectNodeTestArgs(repoInfo.path);
+  if (directArgs) {
+    return execCmd(process.execPath, directArgs, { cwd: repoInfo.path, env, timeoutMs: 120000 });
   }
   return execNpm(['test'], { cwd: repoInfo.path, env, timeoutMs: 120000 });
 }
@@ -63,19 +92,43 @@ function applyMinimalDemoFix(repoInfo, pkg) {
 
 async function runAttempts({ repoInfo, step, totalRuns, logger, signal }) {
   const results = [];
+  let lastFailure = '';
   for (let attempt = 1; attempt <= totalRuns; attempt += 1) {
     if (signal?.aborted) {
-      return { aborted: true, results };
+      return { aborted: true, results, lastFailure };
     }
     const res = await runSuiteOnce({ repoInfo, step, attempt });
     results.push(res.ok);
     const label = res.ok ? 'PASS' : 'FAIL';
-    logger.info(`Test run ${attempt}/${totalRuns} for ${step.pkg}: ${label}`, { pkg: step.pkg, attempt }, 'agent2');
+    const detail = res.ok ? '' : summarizeFailure(res);
+    if (!res.ok && detail) {
+      lastFailure = detail;
+    }
+    const suffix = detail ? ` — ${detail}` : '';
+    logger.info(`Test run ${attempt}/${totalRuns} for ${step.pkg}: ${label}${suffix}`, { pkg: step.pkg, attempt }, 'agent2');
   }
-  return { aborted: false, results };
+  return { aborted: false, results, lastFailure };
+}
+
+function makeReportEntry(step, { runs, passed, outcome, fixApplied = '', reason = '', startedMs }) {
+  return {
+    pkg: step.pkg,
+    fromVersion: step.fromVersion,
+    toVersion: step.toVersion,
+    runs,
+    passed,
+    failed: Math.max(0, runs - passed),
+    outcome,
+    fixApplied,
+    reason,
+    durationMs: Date.now() - startedMs,
+    replaceByPkg: true,
+    ts: new Date().toISOString()
+  };
 }
 
 export async function runFlakyTestGuard({ step, repoInfo, flakyRuns, logger, omega, signal }) {
+  const startedMs = Date.now();
   const batch = await runAttempts({ repoInfo, step, totalRuns: flakyRuns, logger, signal });
   if (batch.aborted) {
     return { status: 'stopped', summary: 'Stopped during test verification', aborted: true };
@@ -89,6 +142,13 @@ export async function runFlakyTestGuard({ step, repoInfo, flakyRuns, logger, ome
       status: 'completed',
       summary,
       metricsDelta: {},
+      reportEntry: makeReportEntry(step, {
+        runs: flakyRuns,
+        passed: passedCount,
+        outcome: 'verified',
+        reason: summary,
+        startedMs
+      }),
       attention: {
         id: `pr-${step.pkg}`,
         kind: 'pr_ready',
@@ -103,8 +163,8 @@ export async function runFlakyTestGuard({ step, repoInfo, flakyRuns, logger, ome
     const fixed = applyMinimalDemoFix(repoInfo, step.pkg);
     if (fixed) {
       const recheck = await runAttempts({ repoInfo, step, totalRuns: flakyRuns, logger, signal });
-      const recheckPassed = !recheck.aborted && recheck.results.every(Boolean);
-      if (recheckPassed) {
+      const recheckPassed = recheck.results.filter(Boolean).length;
+      if (!recheck.aborted && recheckPassed === flakyRuns) {
         const summary = `Patched flaky TTL skew (0 -> 250ms); ${flakyRuns}/${flakyRuns} green`;
         logger.info(summary, { pkg: step.pkg }, 'agent2');
         await omega.recordMemory({ kind: 'procedural', content: `${step.pkg}: ${summary}`, tags: ['agent2', 'flaky-fix'] });
@@ -112,6 +172,14 @@ export async function runFlakyTestGuard({ step, repoInfo, flakyRuns, logger, ome
           status: 'completed',
           summary,
           metricsDelta: { flakyDetected: 1, flakyFixed: 1 },
+          reportEntry: makeReportEntry(step, {
+            runs: flakyRuns,
+            passed: recheckPassed,
+            outcome: 'flaky_fixed',
+            fixApplied: 'Patched DEFAULT_SKEW_MS 0 -> 250ms in src/token-cache.js',
+            reason: `Initial run flaky (${passedCount}/${flakyRuns}), rerun ${flakyRuns}/${flakyRuns} passed`,
+            startedMs
+          }),
           attention: {
             id: `flaky-${step.pkg}`,
             kind: 'flaky_fixed',
@@ -125,6 +193,13 @@ export async function runFlakyTestGuard({ step, repoInfo, flakyRuns, logger, ome
       status: 'completed',
       summary: `Flaky test flagged (${passedCount}/${flakyRuns} passed); review required`,
       metricsDelta: { flakyDetected: 1 },
+      reportEntry: makeReportEntry(step, {
+        runs: flakyRuns,
+        passed: passedCount,
+        outcome: 'flaky_review',
+        reason: batch.lastFailure || `Intermittent failure (${passedCount}/${flakyRuns} passed)`,
+        startedMs
+      }),
       attention: {
         id: `flaky-${step.pkg}`,
         kind: 'needs_review',
@@ -134,19 +209,54 @@ export async function runFlakyTestGuard({ step, repoInfo, flakyRuns, logger, ome
     };
   }
 
+  const isNoChange = step.behavior === 'baseline' || step.fromVersion === step.toVersion;
+  if (isNoChange) {
+    const summary = `Baseline test suite failing (0/${flakyRuns} passed); no package rollback performed`;
+    logger.warn(summary, { pkg: step.pkg }, 'agent2');
+    await omega.recordMemory({ kind: 'procedural', content: summary, tags: ['agent2', 'baseline-fail'] });
+    return {
+      status: 'completed',
+      summary,
+      metricsDelta: {},
+      reportEntry: makeReportEntry(step, {
+        runs: flakyRuns,
+        passed: 0,
+        outcome: 'baseline_fail',
+        reason: batch.lastFailure || 'Baseline tests failed before any dependency change',
+        startedMs
+      }),
+      attention: {
+        id: `baseline-${step.pkg}`,
+        kind: 'needs_review',
+        title: `Baseline tests failing (${step.pkg})`,
+        detail: batch.lastFailure || `All ${flakyRuns} runs failed without a version change.`
+      }
+    };
+  }
+
   rollbackTarget({ repoInfo });
-  const summary = `Deterministic failure (0/${flakyRuns} passed); rolled back ${step.pkg} to ${step.fromVersion}`;
+  const reasonSuffix = batch.lastFailure ? ` — ${batch.lastFailure}` : '';
+  const summary = `Test failure (0/${flakyRuns} passed)${reasonSuffix}; rolled back ${step.pkg} to ${step.fromVersion}`;
   logger.error(summary, { pkg: step.pkg }, 'agent2');
   await omega.recordMemory({ kind: 'procedural', content: summary, tags: ['agent2', 'rollback', step.pkg] });
   return {
     status: 'rolled_back',
+    rolledBackPkg: step.pkg,
     summary,
     metricsDelta: { packagesRolledBack: 1, packagesUpdated: -1 },
+    reportEntry: makeReportEntry(step, {
+      runs: flakyRuns,
+      passed: 0,
+      outcome: 'rolled_back',
+      fixApplied: `Rolled back ${step.pkg} from ${step.toVersion} to ${step.fromVersion}`,
+      reason: batch.lastFailure || `Failed all ${flakyRuns} test runs`,
+      startedMs
+    }),
     attention: {
       id: `rollback-${step.pkg}`,
       kind: 'rolled_back',
       title: `Rolled back ${step.pkg} (${step.toVersion})`,
-      detail: `Failed all ${flakyRuns} test runs. Restored ${step.fromVersion}.`
+      detail: batch.lastFailure || `Failed all ${flakyRuns} test runs. Restored ${step.fromVersion}.`
     }
   };
 }

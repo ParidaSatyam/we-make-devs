@@ -59,14 +59,19 @@ export function loadConfig() {
     runsDir: path.join(ROOT_DIR, 'runs'),
     omegaDir: path.join(ROOT_DIR, '.omega'),
     publicDir: path.join(ROOT_DIR, 'public'),
-    shiftDurationHours: parseNumber(process.env.NIGHT_SHIFT_DURATION_HOURS, 6, 0.01),
+    shiftDurationHours: parseNumber(process.env.NIGHT_SHIFT_DURATION_HOURS, 0, 0),
     stepDelayMs: parseNumber(process.env.STEP_DELAY_MS, 2500, 0),
     loopIntervalMs: parseNumber(process.env.LOOP_INTERVAL_MS, 60000, 1000),
+    watchIntervalMs: parseNumber(process.env.WATCH_INTERVAL_MS, 5000, 1000),
     flakyTestRuns: Math.min(10, Math.floor(parseNumber(process.env.FLAKY_TEST_RUNS, 3, 1))),
     scheduleWindowMinutes: parseNumber(process.env.SCHEDULE_WINDOW_MINUTES, 360, 1),
     mode: parseMode(process.env.NIGHT_SHIFT_MODE),
     defaultRepoUrl: (process.env.TARGET_REPO_URL || '').trim(),
-    omegaMemoryEnabled: process.env.OMEGA_MEMORY !== 'false'
+    omegaMemoryEnabled: process.env.OMEGA_MEMORY !== 'false',
+    stateLogPath: path.join(stateDir, 'state.log'),
+    stateJsonlPath: path.join(stateDir, 'state.jsonl'),
+    morningReportJsonPath: path.join(stateDir, 'morning-report.json'),
+    morningReportMdPath: path.join(stateDir, 'morning-report.md')
   };
 }
 

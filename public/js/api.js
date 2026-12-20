@@ -19,6 +19,10 @@ export function fetchLogs(level = 'ALL', limit = 200) {
   return requestJson(`/api/logs?${params.toString()}`);
 }
 
+export function fetchReport() {
+  return requestJson('/api/report');
+}
+
 export function startShift(repoUrl = '') {
   return requestJson('/api/start', {
     method: 'POST',

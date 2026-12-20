@@ -1,6 +1,8 @@
+import fs from 'node:fs';
 import express from 'express';
+import { createEmptyReport, formatMarkdownReport } from './agents/test-reporter.js';
 import { config } from './config.js';
-import { runContinuousShift, runShift } from './runner/shift-runner.js';
+import { runShift } from './runner/shift-runner.js';
 import {
   STATUS,
   buildPublicStatus,
@@ -8,7 +10,7 @@ import {
   resetCheckpoint,
   saveCheckpoint
 } from './state/checkpoint.js';
-import { isPidAlive, readJson } from './utils/fs-safe.js';
+import { isPidAlive, readJson, removeIfExists } from './utils/fs-safe.js';
 import { readLogEntries } from './utils/logger.js';
 import { isValidGitHubUrl, restoreDemoTarget } from './utils/repo.js';
 
@@ -47,7 +49,6 @@ app.get('/api/status', (_req, res) => {
   const schedule = readJson(config.schedulePath, null);
   res.json(buildPublicStatus(state, {
     isRunning: getIsRunning(state),
-    shiftDurationHours: config.shiftDurationHours,
     schedule
   }));
 });
@@ -56,6 +57,8 @@ app.get('/api/logs', (req, res) => {
   const state = loadCheckpoint(config.checkpointPath);
   const result = readLogEntries({
     runsDir: config.runsDir,
+    stateDir: config.stateDir,
+    scope: String(req.query.scope || 'run'),
     logFileBase: state?.logFileBase || '',
     level: String(req.query.level || 'ALL'),
     limit: Number(req.query.limit || 200)
@@ -63,28 +66,33 @@ app.get('/api/logs', (req, res) => {
   res.json(result);
 });
 
+app.get('/api/report', (_req, res) => {
+  const state = loadCheckpoint(config.checkpointPath);
+  const report = state?.testReport || readJson(config.morningReportJsonPath, createEmptyReport());
+  const markdown = fs.existsSync(config.morningReportMdPath)
+    ? fs.readFileSync(config.morningReportMdPath, 'utf8')
+    : formatMarkdownReport(state || { testReport: report });
+  res.json({ path: 'state/morning-report.md', report, markdown });
+});
+
 app.post('/api/start', (req, res) => {
   const existing = loadCheckpoint(config.checkpointPath);
   if (getIsRunning(existing)) {
-    return res.status(409).json({ error: 'A shift is already running.' });
+    return res.status(409).json({ error: 'Night Shift is already running.' });
   }
   const repoUrl = String(req.body?.repoUrl || '').trim();
   if (!isValidGitHubUrl(repoUrl)) {
     return res.status(400).json({ error: 'Invalid GitHub HTTPS URL.' });
   }
 
-  const loop = Boolean(req.body?.loop);
   activeController = new AbortController();
-  const runner = loop
-    ? runContinuousShift({ config, repoUrl, signal: activeController.signal })
-    : runShift({ config, repoUrl, signal: activeController.signal });
-
-  activePromise = runner
+  activePromise = runShift({ config, repoUrl, signal: activeController.signal, stayActive: true })
     .catch((err) => {
       console.error(`[server] Shift failed: ${err.message}`);
       const current = loadCheckpoint(config.checkpointPath);
-      if (current && current.status !== STATUS.COMPLETED) {
+      if (current) {
         current.status = STATUS.CRASHED;
+        current.phase = 'idle';
         current.recovery.lastCrashReason = err.message;
         saveCheckpoint(config.checkpointPath, current);
       }
@@ -94,7 +102,7 @@ app.post('/api/start', (req, res) => {
       activePromise = null;
     });
 
-  return res.status(202).json({ ok: true, mode: loop ? 'loop' : 'single', repoUrl: repoUrl || './target-app' });
+  return res.status(202).json({ ok: true, mode: 'nightshift', repoUrl: repoUrl || './target-app' });
 });
 
 app.post('/api/stop', async (_req, res) => {
@@ -119,6 +127,8 @@ app.post('/api/reset', (_req, res) => {
     return res.status(409).json({ error: 'Stop the active shift before resetting.' });
   }
   resetCheckpoint(config.checkpointPath);
+  removeIfExists(config.morningReportJsonPath);
+  removeIfExists(config.morningReportMdPath);
   restoreDemoTarget(config.defaultRepoPath);
   return res.json({ ok: true, status: 'reset' });
 });

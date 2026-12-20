@@ -10,7 +10,6 @@
   "scripts": {
     "start": "node src/server.js",
     "shift": "node src/worker.js",
-    "shift:loop": "node src/worker.js --loop",
     "schedule": "node src/schedule.js",
     "schedule:once": "node src/schedule.js --once",
     "reset": "node src/worker.js --reset",
