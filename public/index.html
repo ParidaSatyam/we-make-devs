@@ -1,0 +1,89 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Night Shift — Morning Report &amp; Live Operations</title>
+    <link rel="stylesheet" href="./styles/tokens.css" />
+    <link rel="stylesheet" href="./styles/layout.css" />
+    <link rel="stylesheet" href="./styles/components.css" />
+  </head>
+  <body>
+    <div class="app-shell">
+      <header class="topbar">
+        <div class="brand-group">
+          <div class="brand-mark" aria-hidden="true">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"></path>
+            </svg>
+          </div>
+          <div>
+            <div class="brand-title-row">
+              <h1 class="brand-title">Night Shift</h1>
+              <span id="status-pill" class="status-pill status-idle">
+                <span class="status-dot"></span>
+                <span id="status-text">Idle</span>
+              </span>
+            </div>
+            <p class="brand-subtitle" id="target-meta">Target: ./target-app · Omega durable runtime</p>
+          </div>
+        </div>
+
+        <form id="controls-form" class="controls-group" novalidate>
+          <input
+            id="repo-url-input"
+            class="text-input"
+            type="url"
+            placeholder="https://github.com/owner/repo (optional)"
+            aria-label="Target GitHub repository URL"
+            autocomplete="off"
+          />
+          <button id="btn-start" class="btn btn-primary" type="submit">Start / Resume Shift</button>
+          <button id="btn-stop" class="btn btn-secondary" type="button" disabled>Stop</button>
+          <button id="btn-reset" class="btn btn-ghost" type="button">Reset</button>
+        </form>
+      </header>
+
+      <div id="banner-error" class="alert-banner hidden" role="alert"></div>
+
+      <section id="kpi-row" class="kpi-grid" aria-label="Morning Report summary"></section>
+
+      <section class="panel" aria-label="Two-agent pipeline tracker">
+        <div class="panel-header">
+          <h2 class="panel-title">Two-Agent Pipeline</h2>
+          <span id="pipeline-meta" class="mono-meta">0 / 0 steps</span>
+        </div>
+        <div id="pipeline-container" class="pipeline-lanes"></div>
+      </section>
+
+      <section class="bottom-grid">
+        <section class="panel logs-panel" aria-label="Live timestamped log viewer">
+          <div class="panel-header logs-header">
+            <div class="panel-title-group">
+              <h2 class="panel-title">Live Operations Log</h2>
+              <span id="log-file-label" class="mono-meta">No active log</span>
+            </div>
+            <div class="log-filters" role="group" aria-label="Log level filter">
+              <button class="filter-chip active" data-level="ALL" type="button">ALL</button>
+              <button class="filter-chip" data-level="INFO" type="button">INFO</button>
+              <button class="filter-chip" data-level="CHECKPOINT" type="button">CHECKPOINT</button>
+              <button class="filter-chip" data-level="WARN" type="button">WARN</button>
+              <button class="filter-chip" data-level="ERROR" type="button">ERROR</button>
+            </div>
+          </div>
+          <div id="log-viewer" class="log-viewer" role="log" aria-live="polite"></div>
+        </section>
+
+        <section class="panel attention-panel" aria-label="Needs attention and pull requests">
+          <div class="panel-header">
+            <h2 class="panel-title">Needs Attention</h2>
+            <span id="attention-count" class="mono-meta">0 items</span>
+          </div>
+          <div id="attention-list" class="attention-list"></div>
+        </section>
+      </section>
+    </div>
+
+    <script type="module" src="./js/app.js"></script>
+  </body>
+</html>

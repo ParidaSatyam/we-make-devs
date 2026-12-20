@@ -1,0 +1,9 @@
+{
+  "name": "night-shift-target-app",
+  "version": "1.0.0",
+  "type": "module",
+  "private": true,
+  "scripts": {
+    "test": "node --test tests/calculator.test.js tests/token-cache.test.js"
+  }
+}

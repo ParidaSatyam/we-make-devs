@@ -1,0 +1,22 @@
+{
+  "updates": [
+    {
+      "pkg": "tiny-math",
+      "fromVersion": "1.2.0",
+      "toVersion": "1.3.0",
+      "behavior": "pass"
+    },
+    {
+      "pkg": "token-cache",
+      "fromVersion": "2.1.0",
+      "toVersion": "2.2.0",
+      "behavior": "flaky"
+    },
+    {
+      "pkg": "legacy-parser",
+      "fromVersion": "0.9.4",
+      "toVersion": "1.0.0",
+      "behavior": "fail"
+    }
+  ]
+}

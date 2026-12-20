@@ -1,0 +1,26 @@
+{
+  "name": "night-shift",
+  "version": "1.0.0",
+  "description": "Crash-safe two-agent overnight maintenance team built on Future AGI Omega.",
+  "type": "module",
+  "private": true,
+  "engines": {
+    "node": ">=22.18.0"
+  },
+  "scripts": {
+    "start": "node src/server.js",
+    "shift": "node src/worker.js",
+    "shift:loop": "node src/worker.js --loop",
+    "schedule": "node src/schedule.js",
+    "schedule:once": "node src/schedule.js --once",
+    "reset": "node src/worker.js --reset",
+    "test": "node --test tests/checkpoint.test.js",
+    "test:target": "node --test target-app/tests/calculator.test.js target-app/tests/token-cache.test.js"
+  },
+  "dependencies": {
+    "@future-agi/omega-core": "^1.7.0",
+    "@future-agi/omega-memory": "^1.7.0",
+    "@future-agi/omega-sdk": "^1.7.0",
+    "express": "^4.22.3"
+  }
+}
