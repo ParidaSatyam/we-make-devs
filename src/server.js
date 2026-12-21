@@ -79,7 +79,7 @@ app.get('/api/report', (_req, res) => {
 app.post('/api/start', (req, res) => {
   const existing = loadCheckpoint(config.checkpointPath);
   if (getIsRunning(existing)) {
-    return res.status(409).json({ error: 'Night Shift is already running.' });
+    return res.status(409).json({ error: 'Warden is already running.' });
   }
   const repoUrl = String(req.body?.repoUrl || '').trim();
   if (!isValidGitHubUrl(repoUrl)) {
@@ -137,7 +137,7 @@ app.post('/api/stop', async (_req, res) => {
     return res.json({ ok: true, status: 'idle' });
   } catch (err) {
     console.error(`[server] Stop handler failed: ${err.message}`);
-    return res.status(500).json({ error: 'Failed to stop Night Shift.' });
+    return res.status(500).json({ error: 'Failed to stop Warden.' });
   }
 });
 
@@ -156,5 +156,5 @@ app.post('/api/reset', (_req, res) => {
 markStaleCrashOnBoot();
 
 app.listen(config.port, config.host, () => {
-  console.log(`[server] Night Shift dashboard listening on http://${config.host}:${config.port}`);
+  console.log(`[server] Warden dashboard listening on http://${config.host}:${config.port}`);
 });

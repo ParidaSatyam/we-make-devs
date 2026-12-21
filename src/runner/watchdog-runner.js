@@ -102,7 +102,7 @@ export async function watchRepoLoop({ config, repoInfo, state, logger, omega, si
   state.status = 'running';
   saveCheckpoint(config.checkpointPath, state);
   logger.checkpoint(
-    `All updates processed; Night Shift staying active (watching ${repoInfo.label} every ${Math.round(config.watchIntervalMs / 1000)}s until stopped)`,
+    `All updates processed; Warden staying active (watching ${repoInfo.label} every ${Math.round(config.watchIntervalMs / 1000)}s until stopped)`,
     {},
     'runner'
   );

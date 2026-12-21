@@ -72,7 +72,7 @@ async function prepareCheckpoint({ config, repoUrl }) {
     existing.pid = process.pid;
     existing.nextScanAt = null;
     saveCheckpoint(config.checkpointPath, existing);
-    logger.checkpoint(`Resumed active Night Shift watch session ${existing.runId}`, {}, 'runner');
+    logger.checkpoint(`Resumed active Warden watch session ${existing.runId}`, {}, 'runner');
     return { state: existing, logger, repoInfo };
   }
 
@@ -86,7 +86,7 @@ async function prepareCheckpoint({ config, repoUrl }) {
     mode: repoInfo.isDemo ? 'demo' : 'live'
   });
   saveCheckpoint(config.checkpointPath, state);
-  logger.checkpoint(`Started Night Shift run ${state.runId} (${steps.length} steps)`, {}, 'runner');
+  logger.checkpoint(`Started Warden run ${state.runId} (${steps.length} steps)`, {}, 'runner');
   return { state, logger, repoInfo };
 }
 
@@ -184,7 +184,7 @@ export async function runShift({ config, repoUrl = '', signal, stayActive = true
       state.elapsedMs = baseElapsedMs + (Date.now() - runStartMs);
       saveCheckpoint(config.checkpointPath, state);
       writeTestReports({ stateDir: config.stateDir, state });
-      logger.warn('Night Shift stopped gracefully; Morning Reporter finalized.', {}, 'runner');
+      logger.warn('Warden stopped gracefully; Morning report finalized.', {}, 'runner');
       return state;
     }
 
@@ -204,7 +204,7 @@ export async function runShift({ config, repoUrl = '', signal, stayActive = true
       state.elapsedMs = baseElapsedMs + (Date.now() - runStartMs);
       saveCheckpoint(config.checkpointPath, state);
       writeTestReports({ stateDir: config.stateDir, state });
-      logger.warn('Night Shift stopped by user; Morning Reporter finalized and saved.', {}, 'runner');
+      logger.warn('Warden stopped by user; Morning report finalized and saved.', {}, 'runner');
       return state;
     }
 

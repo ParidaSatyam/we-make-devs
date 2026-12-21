@@ -85,7 +85,7 @@ export function renderReport(container, metaEl, status = {}, isShiftRunning = fa
   if (isShiftRunning) {
     metaEl.textContent = 'Running · report ready on Stop';
     container.replaceChildren(
-      el('div', { className: 'empty-state', textContent: 'Night Shift is active. Morning report will pop up when you click Stop.' })
+      el('div', { className: 'empty-state', textContent: 'Warden is active. Morning report will pop up when you click Stop.' })
     );
     return;
   }
@@ -98,7 +98,7 @@ export function renderReport(container, metaEl, status = {}, isShiftRunning = fa
   if (entries.length === 0 && solvedCount === 0) {
     metaEl.textContent = 'Ready';
     container.replaceChildren(
-      el('div', { className: 'empty-state', textContent: 'Start Night Shift to generate the morning report when you stop.' })
+      el('div', { className: 'empty-state', textContent: 'Start Warden to generate the morning report when you stop.' })
     );
     return;
   }

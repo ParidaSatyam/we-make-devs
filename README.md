@@ -1,4 +1,4 @@
-# Night Shift
+# Warden
 
 Crash-safe, two-agent overnight maintenance team built on **Future AGI Omega** for the **WeMakeDevs Night Shift Hackathon**.
 
@@ -19,18 +19,18 @@ cp .env.example .env
 npm install @future-agi/omega-core @future-agi/omega-sdk @future-agi/omega-memory express@^4.21.2
 ```
 
-## Night Shift Mode (One Unified Always-On Mode)
+## Warden Mode (One Unified Always-On Mode)
 
 1. **Dashboard (recommended):**
    ```bash
    npm start
    ```
-   Open `http://127.0.0.1:3000`. Leave Target Repo URL blank to use `./target-app`, or paste a public GitHub HTTPS URL (`https://github.com/owner/repo`), then click **Start Night Shift**.
+   Open `http://127.0.0.1:3000`. Leave Target Repo URL blank to use `./target-app`, or paste a public GitHub HTTPS URL (`https://github.com/owner/repo`), then click **Start Warden**.
    - Runs **Agent 1 (Dependency Updater)** and **Agent 2 (Flaky Test Guard)** step-by-step with atomic crash-safe checkpoints.
    - Once all updates are processed, it **stays running** in green **`Running · Watching`** mode polling every `WATCH_INTERVAL_MS` (default `5000` ms) until you click **Stop**.
    - If a test breaks or a file introduces a regression, it auto-repairs the repo, verifies with tests, updates the **Morning Reporter** (`state/morning-report.md`), records Omega memory, and keeps monitoring.
 
-2. **CLI Night Shift (auto-resumes on restart):**
+2. **CLI Warden (auto-resumes on restart):**
    ```bash
    npm run shift
    ```
@@ -60,7 +60,7 @@ npm run reset
 ## Architecture Notes
 
 - `state/checkpoint.json`: Atomic crash-safe workflow state.
-- `state/morning-report.md` and `state/morning-report.json`: Morning report summary finalized when you stop Night Shift and exposed via `GET /api/report`.
+- `state/morning-report.md` and `state/morning-report.json`: Morning report summary finalized when you stop Warden and exposed via `GET /api/report`.
 - `state/state.log` and `state/state.jsonl`: Persistent master log keeping all events across runs and resets.
 - `SONAR_TOKEN` + `SONAR_PROJECT_KEY` (optional in `.env`): queries the real SonarQube Cloud quality gate API. When left blank, runs an honest local static quality gate check over `src/` and `public/`.
 - `state/schedule.json`: Idempotent due-window schedule ledger (cookbook #41 pattern).

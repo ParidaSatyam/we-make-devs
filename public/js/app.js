@@ -146,7 +146,7 @@ async function refresh() {
     renderAttention(els.attentionList, els.attentionCount, status.attention || []);
   } catch (err) {
     networkErrorActive = true;
-    showError(`Unable to reach Night Shift API: ${err.message}`);
+    showError(`Unable to reach Warden API: ${err.message}`);
   } finally {
     pollingBusy = false;
   }

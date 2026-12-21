@@ -1,5 +1,5 @@
 {
-  "name": "night-shift",
+  "name": "warden",
   "version": "1.0.0",
   "description": "Crash-safe two-agent overnight maintenance team built on Future AGI Omega.",
   "type": "module",
