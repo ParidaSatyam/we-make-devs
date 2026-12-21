@@ -47,6 +47,7 @@ export function loadConfig() {
   loadEnvFile(path.join(ROOT_DIR, '.env'));
 
   const stateDir = path.join(ROOT_DIR, 'state');
+  const runsDir = path.join(ROOT_DIR, 'runs');
   return {
     rootDir: ROOT_DIR,
     host: process.env.HOST || '127.0.0.1',
@@ -56,7 +57,7 @@ export function loadConfig() {
     stateDir,
     checkpointPath: path.join(stateDir, 'checkpoint.json'),
     schedulePath: path.join(stateDir, 'schedule.json'),
-    runsDir: path.join(ROOT_DIR, 'runs'),
+    runsDir,
     omegaDir: path.join(ROOT_DIR, '.omega'),
     publicDir: path.join(ROOT_DIR, 'public'),
     shiftDurationHours: parseNumber(process.env.NIGHT_SHIFT_DURATION_HOURS, 0, 0),
@@ -68,9 +69,7 @@ export function loadConfig() {
     mode: parseMode(process.env.NIGHT_SHIFT_MODE),
     defaultRepoUrl: (process.env.TARGET_REPO_URL || '').trim(),
     omegaMemoryEnabled: process.env.OMEGA_MEMORY !== 'false',
-    stateLogPath: path.join(stateDir, 'state.log'),
-    stateJsonlPath: path.join(stateDir, 'state.jsonl'),
-    morningReportJsonPath: path.join(stateDir, 'morning-report.json'),
+    logPath: path.join(runsDir, 'warden.log'),
     morningReportMdPath: path.join(stateDir, 'morning-report.md'),
     sonar: {
       hostUrl: (process.env.SONAR_HOST_URL || 'https://sonarcloud.io').trim(),
