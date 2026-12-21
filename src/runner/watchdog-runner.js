@@ -110,6 +110,7 @@ export async function watchRepoLoop({ config, repoInfo, state, logger, omega, si
   let lastFingerprint = '';
   let knownGood = null;
   const watchStep = { pkg: 'repo-health', fromVersion: 'live', toVersion: 'live' };
+  const heartbeatEveryScans = 100;
 
   while (!signal?.aborted) {
     const snap = captureSnapshot(repoInfo.path);
@@ -216,6 +217,12 @@ export async function watchRepoLoop({ config, repoInfo, state, logger, omega, si
       }
       state.qualityGate = await runQualityGate({ repoPath: repoInfo.path, sonarConfig: config.sonar, logger });
       state.phase = 'watching';
+    } else if (state.watchdog.scans % heartbeatEveryScans === 0) {
+      logger.info(
+        `Heartbeat (scan #${state.watchdog.scans}): watching ${repoInfo.label}, all checks healthy`,
+        { scans: state.watchdog.scans },
+        'runner'
+      );
     }
 
     state.nextScanAt = new Date(Date.now() + config.watchIntervalMs).toISOString();
