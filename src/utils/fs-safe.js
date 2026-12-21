@@ -31,7 +31,7 @@ function renameWithRetry(srcPath, destPath) {
       }
     }
   }
-  throw lastErr;
+  throw lastErr ?? new Error(`Failed to rename ${srcPath} to ${destPath}`);
 }
 
 export function writeJsonAtomic(filePath, data) {

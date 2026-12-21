@@ -161,9 +161,9 @@
 .digest-needs::before { background: var(--text); }
 .digest-info::before { background: var(--emerald); }
 
-.modal-backdrop { position: fixed; inset: 0; z-index: 50; display: grid; place-items: center; padding: 20px; background: rgba(11, 11, 13, 0.8); }
-.modal-backdrop.hidden { display: none; }
-.modal-card { width: 100%; max-width: 460px; background: var(--surface); border: 1px solid var(--border-strong); border-radius: var(--radius-lg); padding: 20px; display: flex; flex-direction: column; gap: 16px; }
+.modal-dialog { border: none; padding: 0; background: transparent; color: inherit; width: min(460px, calc(100vw - 32px)); max-width: 460px; }
+.modal-dialog::backdrop { background: rgba(11, 11, 13, 0.8); }
+.modal-card { width: 100%; background: var(--surface); border: 1px solid var(--border-strong); border-radius: var(--radius-lg); padding: 20px; display: flex; flex-direction: column; gap: 16px; }
 .modal-header { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; padding-bottom: 12px; border-bottom: 1px solid var(--border); }
 .modal-title { margin: 0; font-size: 15px; font-weight: 600; letter-spacing: -0.01em; }
 .modal-time { margin: 2px 0 0; font-family: var(--font-mono); font-size: 11px; color: var(--text-muted); }

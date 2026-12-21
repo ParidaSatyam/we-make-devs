@@ -50,11 +50,11 @@ export function findLatestLogBase(runsDir) {
   }
   const files = fs.readdirSync(runsDir)
     .filter((name) => name.startsWith('night-shift-') && name.endsWith('.jsonl'))
-    .sort();
+    .sort((a, b) => a.localeCompare(b));
   if (files.length === 0) {
     return '';
   }
-  return files[files.length - 1].replace(/\.jsonl$/, '');
+  return files.at(-1).replace(/\.jsonl$/, '');
 }
 
 export function readLogEntries({ runsDir, stateDir, scope = 'run', logFileBase, level = 'ALL', limit = 200 }) {
@@ -70,7 +70,11 @@ export function readLogEntries({ runsDir, stateDir, scope = 'run', logFileBase, 
       return { logFile: '', entries: [] };
     }
     const safeBase = path.basename(baseName);
-    jsonlPath = path.join(runsDir, `${safeBase}.jsonl`);
+    const resolvedRuns = path.resolve(runsDir);
+    jsonlPath = path.resolve(resolvedRuns, `${safeBase}.jsonl`);
+    if (!jsonlPath.startsWith(`${resolvedRuns}${path.sep}`)) {
+      return { logFile: '', entries: [] };
+    }
     logFile = `${safeBase}.log`;
   }
 

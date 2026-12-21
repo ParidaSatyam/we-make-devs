@@ -8,7 +8,7 @@ export function el(tag, attrs = {}, children = []) {
       node.className = value;
     } else if (key === 'textContent') {
       node.textContent = String(value);
-    } else {
+    } else if (!key.toLowerCase().startsWith('on')) {
       node.setAttribute(key, String(value));
     }
   }

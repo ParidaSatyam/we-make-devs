@@ -39,7 +39,7 @@ function collectFiles(repoPath) {
   for (const dir of WATCH_DIRS) {
     walk(dir);
   }
-  return files.sort();
+  return files.sort((a, b) => a.localeCompare(b));
 }
 
 function captureSnapshot(repoPath) {

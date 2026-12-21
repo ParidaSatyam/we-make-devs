@@ -15,6 +15,7 @@ import { readLogEntries } from './utils/logger.js';
 import { isValidGitHubUrl, restoreDemoTarget } from './utils/repo.js';
 
 const app = express();
+app.disable('x-powered-by');
 app.use(express.json({ limit: '64kb' }));
 app.use(express.static(config.publicDir));
 
@@ -112,19 +113,32 @@ app.post('/api/start', (req, res) => {
 });
 
 app.post('/api/stop', async (_req, res) => {
-  const state = loadCheckpoint(config.checkpointPath);
-  if (activeController) {
-    activeController.abort();
-    if (activePromise) {
-      await Promise.race([activePromise, new Promise((resolve) => setTimeout(resolve, 2500))]);
+  try {
+    const state = loadCheckpoint(config.checkpointPath);
+    if (activeController) {
+      activeController.abort();
+      if (activePromise) {
+        let timerId;
+        const timeoutPromise = new Promise((resolve) => {
+          timerId = setTimeout(resolve, 2500);
+        });
+        try {
+          await Promise.race([activePromise, timeoutPromise]);
+        } finally {
+          clearTimeout(timerId);
+        }
+      }
+      return res.json({ ok: true, status: 'stopped' });
     }
-    return res.json({ ok: true, status: 'stopped' });
+    if (state && Number.isInteger(state.pid) && state.pid > 0 && isPidAlive(state.pid) && state.pid !== process.pid) {
+      process.kill(state.pid, 'SIGTERM');
+      return res.json({ ok: true, status: 'stopping_external' });
+    }
+    return res.json({ ok: true, status: 'idle' });
+  } catch (err) {
+    console.error(`[server] Stop handler failed: ${err.message}`);
+    return res.status(500).json({ error: 'Failed to stop Night Shift.' });
   }
-  if (state && isPidAlive(state.pid) && state.pid !== process.pid) {
-    process.kill(state.pid, 'SIGTERM');
-    return res.json({ ok: true, status: 'stopping_external' });
-  }
-  return res.json({ ok: true, status: 'idle' });
 });
 
 app.post('/api/reset', (_req, res) => {

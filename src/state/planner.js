@@ -61,7 +61,7 @@ function parseOutdatedJson(stdout, logger) {
         }
         continue;
       }
-      updates.push({ pkg, fromVersion: current || '0.0.0', toVersion: wanted, behavior: 'live' });
+      updates.push({ pkg, fromVersion: current, toVersion: wanted, behavior: 'live' });
       if (updates.length >= 5) {
         break;
       }

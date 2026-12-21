@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { runDependencyUpdate } from '../agents/dependency-updater.js';
-import { runFlakyTestGuard } from '../agents/flaky-test-guard.js';
+import { runFlakyTestGuard, runSuiteOnce, summarizeFailure } from '../agents/flaky-test-guard.js';
 import { runQualityGate } from '../agents/quality-gate.js';
 import { recordTestResult, writeTestReports } from '../agents/test-reporter.js';
 import { createOmegaBridge } from '../omega/adapter.js';
@@ -104,6 +104,15 @@ export async function runShift({ config, repoUrl = '', signal, stayActive = true
 
   const runStartMs = Date.now();
   const baseElapsedMs = Number(state.elapsedMs) || 0;
+  let baselineBrokenReason = '';
+
+  if (!repoInfo.isDemo && getNextIncompleteIndex(state) < state.steps.length) {
+    const preCheck = await runSuiteOnce({ repoInfo, step: { pkg: 'baseline' }, attempt: 1 });
+    if (!preCheck.ok) {
+      baselineBrokenReason = summarizeFailure(preCheck);
+      logger.warn(`Pre-existing test failure detected before updates: ${baselineBrokenReason}`, {}, 'agent2');
+    }
+  }
 
   try {
     const startIdx = getNextIncompleteIndex(state);
@@ -127,7 +136,14 @@ export async function runShift({ config, repoUrl = '', signal, stayActive = true
       const outcome = await omega.traceSpan(step.id, () => (
         step.agent === 'agent1'
           ? runDependencyUpdate({ step, repoInfo, logger, omega })
-          : runFlakyTestGuard({ step, repoInfo, flakyRuns: config.flakyTestRuns, logger, omega, signal })
+          : runFlakyTestGuard({
+            step: baselineBrokenReason ? { ...step, behavior: 'baseline' } : step,
+            repoInfo,
+            flakyRuns: config.flakyTestRuns,
+            logger,
+            omega,
+            signal
+          })
       ));
 
       if (outcome.aborted) {

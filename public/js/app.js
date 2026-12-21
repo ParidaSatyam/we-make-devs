@@ -43,6 +43,8 @@ let pollingBusy = false;
 let networkErrorActive = false;
 let latestStatus = null;
 
+const ALLOWED_STATUS_CLASSES = new Set(['idle', 'running', 'resumed', 'completed', 'stopped', 'crashed']);
+
 function showError(message) {
   if (!message) {
     els.banner.classList.add('hidden');
@@ -58,17 +60,22 @@ function openModal() {
     return;
   }
   renderReportModal(els.modalBody, els.modalTime, latestStatus);
-  els.modal.classList.remove('hidden');
+  if (!els.modal.open) {
+    els.modal.showModal();
+  }
 }
 
 function closeModal() {
-  els.modal.classList.add('hidden');
+  if (els.modal.open) {
+    els.modal.close();
+  }
 }
 
 function updateHeader(status) {
-  const pillState = status.isRunning
+  const rawState = status.isRunning
     ? (status.status === 'resumed' ? 'resumed' : 'running')
     : (status.status || 'idle');
+  const pillState = ALLOWED_STATUS_CLASSES.has(rawState) ? rawState : 'idle';
 
   let labelText = formatStatusLabel(pillState);
   if (status.isRunning) {
@@ -145,38 +152,28 @@ async function refresh() {
   }
 }
 
-els.form.addEventListener('submit', async (event) => {
+function runSafely(promise) {
+  promise.catch((err) => {
+    showError(err.message);
+  });
+}
+
+els.form.addEventListener('submit', (event) => {
   event.preventDefault();
   showError('');
   closeModal();
-  try {
-    await startShift(els.repoInput.value.trim());
-    await refresh();
-  } catch (err) {
-    showError(err.message);
-  }
+  runSafely(startShift(els.repoInput.value.trim()).then(() => refresh()));
 });
 
-els.btnStop.addEventListener('click', async () => {
+els.btnStop.addEventListener('click', () => {
   showError('');
-  try {
-    await stopShift();
-    await refresh();
-    openModal();
-  } catch (err) {
-    showError(err.message);
-  }
+  runSafely(stopShift().then(() => refresh()).then(() => openModal()));
 });
 
-els.btnReset.addEventListener('click', async () => {
+els.btnReset.addEventListener('click', () => {
   showError('');
   closeModal();
-  try {
-    await resetShift();
-    await refresh();
-  } catch (err) {
-    showError(err.message);
-  }
+  runSafely(resetShift().then(() => refresh()));
 });
 
 for (const chip of els.filterChips) {
@@ -185,13 +182,17 @@ for (const chip of els.filterChips) {
     for (const item of els.filterChips) {
       item.classList.toggle('active', item === chip);
     }
-    refresh();
+    runSafely(refresh());
   });
 }
 
 els.btnViewReport.addEventListener('click', openModal);
-els.btnCopyReport.addEventListener('click', () => copyReportMarkdown(els.btnCopyReport, 'Copy MD'));
-els.btnModalCopy.addEventListener('click', () => copyReportMarkdown(els.btnModalCopy, 'Copy'));
+els.btnCopyReport.addEventListener('click', () => {
+  runSafely(copyReportMarkdown(els.btnCopyReport, 'Copy MD'));
+});
+els.btnModalCopy.addEventListener('click', () => {
+  runSafely(copyReportMarkdown(els.btnModalCopy, 'Copy'));
+});
 els.btnCloseModal.addEventListener('click', closeModal);
 els.btnModalDone.addEventListener('click', closeModal);
 els.modal.addEventListener('click', (event) => {
@@ -199,11 +200,8 @@ els.modal.addEventListener('click', (event) => {
     closeModal();
   }
 });
-document.addEventListener('keydown', (event) => {
-  if (event.key === 'Escape' && !els.modal.classList.contains('hidden')) {
-    closeModal();
-  }
-});
 
-refresh();
-setInterval(refresh, 2000);
+runSafely(refresh());
+setInterval(() => {
+  runSafely(refresh());
+}, 2000);

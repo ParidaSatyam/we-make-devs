@@ -8,7 +8,7 @@ const RULES = [
   { id: 'no-innerhtml', label: 'Unsafe DOM innerHTML write', pattern: /\.innerHTML\s*=/ },
   { id: 'no-document-write', label: 'Unsafe document write call', pattern: /\bdocument\.write\s*\(/ },
   { id: 'no-debugger', label: 'Leftover debugger statement', pattern: /\bdebugger\s*;/ },
-  { id: 'no-empty-catch', label: 'Empty catch block', pattern: /\bcatch\s*(?:\([^)]*\))?\s*\{\s*\}/ },
+  { id: 'no-empty-catch', label: 'Empty catch block', pattern: /\bcatch(?:\s*\([^()]{0,64}\))?\s*\{\s*\}/ },
   { id: 'no-secret-token', label: 'Possible hardcoded secret', pattern: /\b(?:sk-[A-Za-z0-9]{20,}|ghp_[A-Za-z0-9]{20,}|AKIA[0-9A-Z]{16})\b/ }
 ];
 
@@ -66,6 +66,9 @@ function runLocalQualityGate(repoPath) {
 
 async function fetchSonarCloudGate({ hostUrl, projectKey, token }) {
   const base = (hostUrl || 'https://sonarcloud.io').replace(/\/$/, '');
+  if (!base.startsWith('https://')) {
+    throw new Error('SonarQube host URL must use HTTPS.');
+  }
   const url = `${base}/api/qualitygates/project_status?projectKey=${encodeURIComponent(projectKey)}`;
   const response = await fetch(url, {
     headers: { Authorization: `Bearer ${token}` },

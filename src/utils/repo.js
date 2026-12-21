@@ -7,12 +7,34 @@ import { ensureDir, readJson, removeIfExists, writeJsonAtomic } from './fs-safe.
 const execFileAsync = promisify(execFile);
 const GITHUB_URL_RE = /^https:\/\/github\.com\/[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+(?:\.git)?$/;
 const SAFE_PKG_SPEC_RE = /^(?:@[A-Za-z0-9_.-]+\/)?[A-Za-z0-9_.-]+@[0-9A-Za-z.+-]+$/;
+const GIT_CANDIDATES = [
+  'C:\\Program Files\\Git\\cmd\\git.exe',
+  'C:\\Program Files\\Git\\bin\\git.exe',
+  '/usr/bin/git',
+  '/usr/local/bin/git',
+  '/opt/homebrew/bin/git'
+];
+const NPM_CANDIDATES = ['/usr/bin/npm', '/usr/local/bin/npm', '/opt/homebrew/bin/npm'];
+
+function resolveExecutable(candidates, fallback) {
+  for (const candidate of candidates) {
+    if (fs.existsSync(candidate)) {
+      return candidate;
+    }
+  }
+  return fallback;
+}
 
 export function isValidGitHubUrl(url) {
   if (!url || !url.trim()) {
     return true;
   }
-  return GITHUB_URL_RE.test(url.trim());
+  const trimmed = url.trim();
+  if (!GITHUB_URL_RE.test(trimmed)) {
+    return false;
+  }
+  const parts = trimmed.replace(/\.git$/, '').split('/').slice(-2);
+  return parts.every((part) => part !== '.' && part !== '..');
 }
 
 export function isSafePackageSpec(spec) {
@@ -44,7 +66,7 @@ export async function execNpm(args, options = {}) {
   if (fs.existsSync(npmCli)) {
     return execCmd(process.execPath, [npmCli, ...args], options);
   }
-  return execCmd('npm', args, options);
+  return execCmd(resolveExecutable(NPM_CANDIDATES, 'npm'), args, options);
 }
 
 function repoSlugFromUrl(cleanUrl) {
@@ -73,9 +95,18 @@ export async function resolveTargetRepo({ repoUrl, defaultRepoPath, reposDir, mo
 
   if (!fs.existsSync(path.join(targetDir, '.git'))) {
     logger.info(`Cloning target repository ${cleanUrl}`, { targetDir }, 'runner');
-    const cloneRes = await execCmd('git', ['clone', '--depth', '1', cleanUrl, targetDir]);
+    const gitBin = resolveExecutable(GIT_CANDIDATES, 'git');
+    const cloneRes = await execCmd(gitBin, ['clone', '--depth', '1', cleanUrl, targetDir]);
     if (!cloneRes.ok) {
       throw new Error(`git clone failed: ${cloneRes.stderr.trim()}`);
+    }
+  } else {
+    const gitBin = resolveExecutable(GIT_CANDIDATES, 'git');
+    const pullRes = await execCmd(gitBin, ['pull', '--ff-only'], { cwd: targetDir, timeoutMs: 30000 });
+    if (pullRes.ok) {
+      logger.info(`Synced latest commits in ${slug}`, { targetDir }, 'runner');
+    } else {
+      logger.warn(`Could not pull latest commits for ${slug}; using local clone`, { reason: pullRes.stderr.trim().slice(0, 160) }, 'runner');
     }
   }
   const pkgJson = readRepoPackageJson(targetDir);
